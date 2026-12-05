@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="close_sheet">Парақты жабу</string>
+    <string name="default_error_message">Енгізілген мән жарамсыз.</string>
+    <string name="default_popup_window_title">Қалқымалы терезе</string>
+    <string name="in_progress">Орындалуда</string>
+    <string name="indeterminate">Жартылай белгіленді.</string>
+    <string name="m3c_bottom_sheet_collapse_description">Төменгі парақшаны жию</string>
+    <string name="m3c_bottom_sheet_dismiss_description">Төменгі парақшаны жабу</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">Сүйрейтін тетік</string>
+    <string name="m3c_bottom_sheet_expand_description">Төменгі парақшаны жаю</string>
+    <string name="m3c_bottom_sheet_pane_title">Төменгі парақша</string>
+    <string name="m3c_snackbar_dismiss">Жабу</string>
+    <string name="not_selected">Таңдалмады</string>
+    <string name="selected">Таңдалды</string>
+    <string name="state_empty">Бос</string>
+    <string name="state_off">Өшірулі</string>
+    <string name="state_on">Қосулы</string>
+    <string name="switch_role">Ауысу</string>
+    <string name="tab">Қойынды</string>
+    <string name="template_percent">%1$d пайыз.</string>
+</resources>

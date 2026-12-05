@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="close_sheet">Sule leht</string>
+    <string name="default_error_message">Sobimatu sisend</string>
+    <string name="default_popup_window_title">Hüpikaken</string>
+    <string name="in_progress">Pooleli</string>
+    <string name="indeterminate">Osaliselt märgitud</string>
+    <string name="m3c_bottom_sheet_collapse_description">Alumise lehe ahendamine</string>
+    <string name="m3c_bottom_sheet_dismiss_description">Alumisest lehest loobumine</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">Lohistamispide</string>
+    <string name="m3c_bottom_sheet_expand_description">Alumise lehe laiendamine</string>
+    <string name="m3c_bottom_sheet_pane_title">Alumine leht</string>
+    <string name="m3c_snackbar_dismiss">Loobu</string>
+    <string name="not_selected">Pole valitud</string>
+    <string name="selected">Valitud</string>
+    <string name="state_empty">Tühi</string>
+    <string name="state_off">Väljas</string>
+    <string name="state_on">Sees</string>
+    <string name="switch_role">Lüliti</string>
+    <string name="tab">Vaheleht</string>
+    <string name="template_percent">%1$d protsenti.</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="close_sheet">閂表單</string>
+    <string name="default_error_message">輸入嘅資料無效</string>
+    <string name="default_popup_window_title">彈出式視窗</string>
+    <string name="in_progress">進行中</string>
+    <string name="indeterminate">部分剔咗</string>
+    <string name="m3c_bottom_sheet_collapse_description">收合頁底面板</string>
+    <string name="m3c_bottom_sheet_dismiss_description">關閉頁底面板</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">拖曳控點</string>
+    <string name="m3c_bottom_sheet_expand_description">展開頁底面板</string>
+    <string name="m3c_bottom_sheet_pane_title">頁底面板</string>
+    <string name="m3c_snackbar_dismiss">關閉</string>
+    <string name="not_selected">未揀</string>
+    <string name="selected">揀咗</string>
+    <string name="state_empty">空白</string>
+    <string name="state_off">閂</string>
+    <string name="state_on">開</string>
+    <string name="switch_role">按鈕裝置</string>
+    <string name="tab">分頁</string>
+    <string name="template_percent">百分之 %1$d。</string>
+</resources>

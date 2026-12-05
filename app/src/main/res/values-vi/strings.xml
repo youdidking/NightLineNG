@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="close_sheet">Đóng trang tính</string>
+    <string name="default_error_message">Giá trị nhập không hợp lệ</string>
+    <string name="default_popup_window_title">Cửa sổ bật lên</string>
+    <string name="in_progress">Đang thực hiện</string>
+    <string name="indeterminate">Đã kiểm tra một phần</string>
+    <string name="m3c_bottom_sheet_collapse_description">Thu gọn bảng dưới cùng</string>
+    <string name="m3c_bottom_sheet_dismiss_description">Đóng bảng dưới cùng</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">Nút kéo</string>
+    <string name="m3c_bottom_sheet_expand_description">Mở rộng bảng dưới cùng</string>
+    <string name="m3c_bottom_sheet_pane_title">Bảng dưới cùng</string>
+    <string name="m3c_snackbar_dismiss">Đóng</string>
+    <string name="not_selected">Chưa chọn</string>
+    <string name="selected">Đã chọn</string>
+    <string name="state_empty">Trống</string>
+    <string name="state_off">Đang tắt</string>
+    <string name="state_on">Đang bật</string>
+    <string name="switch_role">Chuyển</string>
+    <string name="tab">Thẻ</string>
+    <string name="template_percent">%1$d%%.</string>
+</resources>

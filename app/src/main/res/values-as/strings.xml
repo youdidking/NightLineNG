@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="close_sheet">শ্বীট বন্ধ কৰক</string>
+    <string name="default_error_message">অমান্য ইনপুট</string>
+    <string name="default_popup_window_title">পপ-আপ ৱিণ্ড’</string>
+    <string name="in_progress">প্ৰক্ৰিয়াকৰণ কৰি থকা হৈছে</string>
+    <string name="indeterminate">আংশিকভাৱে পৰীক্ষা কৰা হৈছে</string>
+    <string name="m3c_bottom_sheet_collapse_description">তলৰ শ্বীটখন সংকোচন কৰক</string>
+    <string name="m3c_bottom_sheet_dismiss_description">তলৰ শ্বীটখন অগ্ৰাহ্য কৰক</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">ড্ৰেগ হেণ্ডেল</string>
+    <string name="m3c_bottom_sheet_expand_description">তলৰ শ্বীটখন বিস্তাৰ কৰক</string>
+    <string name="m3c_bottom_sheet_pane_title">তলৰ শ্বীট</string>
+    <string name="m3c_snackbar_dismiss">অগ্ৰাহ্য কৰক</string>
+    <string name="not_selected">বাছনি কৰা হোৱা নাই</string>
+    <string name="selected">বাছনি কৰা হৈছে</string>
+    <string name="state_empty">খালী</string>
+    <string name="state_off">অফ আছে</string>
+    <string name="state_on">অন আছে</string>
+    <string name="switch_role">ছুইচ</string>
+    <string name="tab">টেব</string>
+    <string name="template_percent">%1$d শতাংশ।</string>
+</resources>
