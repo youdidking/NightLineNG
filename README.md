@@ -1,4 +1,4 @@
-**English** · [فارسی](README.fa.md)
+**English** · [فارسی](README.fa.md)**English** · [فارسی](README.fa.md)
 
 <p align="center">
   <img src="readme-assets/banner-en.png" alt="NightLineNG" width="860">
@@ -125,3 +125,13 @@ components keep their own licences, including:
 
 The full list, with versions, pins and hashes, is in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+---
+
+## Credits
+
+- **Alan-RIP-Dpi-Android** by [DrAlanK](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) —
+  the DPI-evasion methods (the fragment family and the localhost mutation bridge)
+  integrated on the Xray engine.
+- **UAC SNI Spoofer** by [Floxu1](https://github.com/Floxu1/UAC-SNI-Spoofer-Windows) —
+  open work on SNI spoofing with Xray.
