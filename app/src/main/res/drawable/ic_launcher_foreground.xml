@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original NightLineNG mark: a tunnel arch, the bold N route line through
+     it and a crescent. Three shapes only; every essential stroke sits inside
+     the adaptive-icon safe zone so round and squircle masks keep the mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tunnel arch -->
+    <path
+        android:pathData="M31,79L31,56A23,23 0 0,1 77,56L77,79"
+        android:strokeColor="#1E5B57"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+    <!-- The night line itself: one bold N route, readable at launcher size. -->
+    <path
+        android:pathData="M39,76L39,43L69,76L69,43"
+        android:strokeColor="#35D6A8"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Crescent moon resting on the arch -->
+    <path
+        android:fillColor="#F2D98C"
+        android:pathData="M72,26A8,8 0 0,0 72,42A10,10 0 0,1 72,26Z" />
+    <path
+        android:fillColor="#BFE9DC"
+        android:pathData="M33,32a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0" />
+</vector>

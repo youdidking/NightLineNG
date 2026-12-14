@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 24-25 fallback. Adaptive icons only exist from API 26, so older
+     devices get the same original vector artwork as a plain layer list.
+     Native VectorDrawable and layer-list item sizing are both available
+     well before API 24, so no bitmap or support-library vector is needed.
+     On API 26+ the mipmap-anydpi-v26 adaptive icon takes precedence. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:drawable="@drawable/ic_launcher_background"
+        android:width="48dp"
+        android:height="48dp"
+        android:gravity="center" />
+    <item
+        android:drawable="@drawable/ic_launcher_foreground"
+        android:width="48dp"
+        android:height="48dp"
+        android:gravity="center" />
+</layer-list>
