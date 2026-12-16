@@ -58,7 +58,8 @@ jobs:
           set -euo pipefail
           rustup target add "$TARGET"
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-          cargo build --locked --release --target "$TARGET" -p concord-desktop --bin concord
+          # Mirror bins/android/build.rs for the standalone Android executable.
+          cargo rustc --locked --release --target "$TARGET" -p concord-desktop --bin concord -- -C link-arg=-lc++abi -C link-arg=-Wl,-z,defs
           mkdir -p "stage/$ABI"
           "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "stage/$ABI/libconcord.so" "target/$TARGET/release/concord"
       - uses: actions/upload-artifact@v4
