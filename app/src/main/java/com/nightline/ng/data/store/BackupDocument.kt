@@ -106,8 +106,8 @@ object BackupCodec {
                     null
                 },
                 lastPingMs = profile.lastPingMs?.coerceIn(-1, 600_000),
-                countryCode = profile.countryCode?.trim()?.uppercase()
-                    ?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } },
+                countryCode = null,
+                lastTestType = profile.lastTestType?.takeIf { it=="TCP" || it=="HTTP" },
                 successCount = profile.successCount.coerceIn(0, 1_000_000),
                 failureCount = profile.failureCount.coerceIn(0, 1_000_000),
                 lastTestedMillis = profile.lastTestedMillis?.takeIf { it > 0L }
@@ -184,6 +184,7 @@ object BackupCodec {
         themeName = s.themeName.trim().take(100).ifBlank { AppSettings().themeName },
         mtu = s.mtu.coerceIn(576, 9000),
         customDns = s.customDns.trim().take(500),
+        fallbackDoh = s.fallbackDoh.trim().take(500).takeIf { it.startsWith("https://") }.orEmpty(),
         operatingMode = if (s.operatingMode.trim().uppercase() == "PROXY_ONLY") "PROXY_ONLY" else "VPN",
         dnsServer = s.dnsServer.trim().take(100),
         fragmentLength = s.fragmentLength.trim().take(50),
@@ -238,7 +239,7 @@ object BackupCodec {
             return profile.copy(
                 kind = ProfileKind.TOR, preferredEngine = EngineType.TOR,
                 wireGuard = null, amneziaWg = null, masqueConfig = null, aether = null,
-                tor = TorConfig(exitCountry = match.groupValues[1])
+                tor = (profile.tor ?: TorConfig()).copy(exitCountry = match.groupValues[1], circuitMinutes=(profile.tor?.circuitMinutes ?: 10).coerceIn(5,30))
             )
         }
         val match = Regex(

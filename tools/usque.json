@@ -1,0 +1,10 @@
+{
+  "arm64": [
+    "https://github.com/Diniboy1123/usque/releases/download/v5.0.0/usque_5.0.0_linux_arm64.zip",
+    "8139041c0eaf372c2dd5408c3be0bfee56b736d50aba4d03ef1856b135783531"
+  ],
+  "armv7": [
+    "https://github.com/Diniboy1123/usque/releases/download/v5.0.0/usque_5.0.0_linux_armv7.zip",
+    "dc9f9c570056410d65c0c9f613664799ed6ec32ed6460c5da039863829728380"
+  ]
+}

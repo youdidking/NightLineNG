@@ -33,6 +33,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nightline.ng.network.vpn.NightLineVpnService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,7 @@ import kotlinx.coroutines.withContext
  * hidden behind an "advanced" fold and no page explains itself.
  */
 internal enum class SettingsPage {
-    ROOT, CONNECTION, CORE, ROUTING, PER_APP, AUTOMATION,
+    ROOT, CONNECTION, GROUPS, SYSTEM_VPN, HEALTH, CORE, ROUTING, PER_APP, AUTOMATION,
     MASQUE, WIREGUARD, TOR_AETHER, PSIPHON, SCANNER, PANEL_INSTALLER,
     APPEARANCE, LOGS, ENGINES, BACKUP, ABOUT
 }
@@ -86,6 +88,9 @@ internal fun SettingsScreen(
 
     fun title(target: SettingsPage): String = when (target) {
         SettingsPage.ROOT -> L(isFa, "تنظیمات", "Settings")
+        SettingsPage.GROUPS -> L(isFa,"گروه و زنجیرهٔ Xray","Xray groups and chains")
+        SettingsPage.SYSTEM_VPN -> "IKEv2 / IPsec · AnyConnect"
+        SettingsPage.HEALTH -> L(isFa,"وضعیت دستگاه","Device health")
         SettingsPage.CONNECTION -> L(isFa, "اتصال", "Connection")
         SettingsPage.CORE -> L(isFa, "هسته", "Core")
         SettingsPage.ROUTING -> L(isFa, "مسیریابی", "Routing")
@@ -143,6 +148,9 @@ internal fun SettingsScreen(
             ) {
                 when (page) {
                     SettingsPage.ROOT -> SettingsIndex(settings, ::title) { page = it }
+                    SettingsPage.GROUPS -> GroupBuilder(store, isFa)
+                    SettingsPage.SYSTEM_VPN -> PlatformVpn(isFa, connectionState)
+                    SettingsPage.HEALTH -> DeviceHealth(isFa)
                     SettingsPage.CONNECTION -> ConnectionSettings(store, settings)
                     SettingsPage.CORE -> CoreSettings(store, settings)
                     SettingsPage.ROUTING -> RoutingSettings(store, settings)
@@ -196,6 +204,8 @@ private fun SettingsIndex(
         L(isFa, "موتورها", "Engines") to listOf(
             SettingsPage.MASQUE to "${settings.masqueTransport} · ${settings.masqueConnectPort}",
             SettingsPage.WIREGUARD to null,
+            SettingsPage.SYSTEM_VPN to null,
+            SettingsPage.GROUPS to null,
             SettingsPage.TOR_AETHER to null,
             SettingsPage.PSIPHON to "Psiphon · 2.0.44",
             SettingsPage.SCANNER to null,
@@ -208,6 +218,7 @@ private fun SettingsIndex(
                 " · " + if (isFa) "فارسی" else "English",
             SettingsPage.LOGS to null,
             SettingsPage.ENGINES to null,
+            SettingsPage.HEALTH to null,
             SettingsPage.BACKUP to null,
             SettingsPage.ABOUT to null
         )
@@ -336,25 +347,32 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
             value = dohInput,
             enabled = !dohBusy,
             onValueChange = { dohInput = it.take(8192); bestDoh = null; dohResult = null },
-            label = { Text(L(isFa, "چک DoH", "DoH check")) },
+            label = { Text("DoH · DoT · UDP · TCP") },
+            placeholder={ Text("tls://dns.google\nudp://1.1.1.1\ntcp://9.9.9.9") },
             textStyle = MonoStyle,
             minLines = 2,
             maxLines = 6,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(NL.space8))
-        fun compareDns(urls: List<String>) {
+        Text(L(isFa,"برای هر خط یک نشانی وارد کن. UDP و TCP رمزگذاری ندارند. فقط DoH برای هسته ذخیره می‌شود.",
+            "One URL per line. UDP and TCP are unencrypted. Only DoH can be applied to the core."))
+        SavedTextField(fieldKey="fallbackDoh",label=L(isFa,"DoH جایگزین Xray، اختیاری","Xray fallback DoH (optional)"),
+            initial=settings.fallbackDoh,isFa=isFa,validate={ value ->
+                if(value.isBlank() || (value.startsWith("https://") && isHttpUrl(value))) null else "HTTPS"
+            },onSave={ value -> store.updateSettings { it.copy(fallbackDoh=value.trim()) } })
+        fun compareDns(urls: List<String>, json: Boolean = false) {
             if (dohBusy) return
             dohBusy = true
             bestDoh = null
             dohResult = null
             scope.launch {
                 try {
-                    val results = NodeAnalyzer.checkUserDohEndpoints(urls)
+                    val results = (if(json) NodeAnalyzer.checkJsonDns(urls) else NodeAnalyzer.checkUserDohEndpoints(urls))
                         .sortedBy { if (it.ok) it.ms else Int.MAX_VALUE }
-                    bestDoh = results.firstOrNull { it.ok }
+                    bestDoh = if(json) null else results.firstOrNull { it.ok && it.url.startsWith("https://") }
                     dohResult = if (results.isEmpty()) {
-                        L(isFa, "نشانی HTTPS معتبری نیست.", "No valid HTTPS address.")
+                        L(isFa, "نشانی معتبر نیست.", "No valid resolver address.")
                     } else results.joinToString("\n") { result ->
                         "${if (result.ok) "OK ${result.ms} ms" else "FAIL"} · ${result.url}"
                     }
@@ -370,13 +388,16 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
         OutlinedButton(enabled = !dohBusy, onClick = { compareDns(resolvers.map { it.first }) }) {
             Text(L(isFa,"مقایسهٔ پنج سرویس DNS","Compare five DNS providers"))
         }
+        OutlinedButton(enabled = !dohBusy, onClick = {compareDns(dohInput.lines(),json=true)}) {
+            Text(L(isFa,"تست فهرست با DNS-JSON","Test list via DNS-JSON"))
+        }
         bestDoh?.let { winner ->
             if (settings.customDns != winner.url) {
                 Button(onClick = {
                     store.updateSettings { it.copy(customDns = winner.url) }
                     dohInput = winner.url
                 }) {
-                    Text(L(isFa,"انتخاب سریع‌ترین پاسخ","Use fastest response") + " · ${winner.ms} ms")
+                    Text(L(isFa,"انتخاب سریع‌ترین DoH","Use fastest DoH") + " · ${winner.ms} ms")
                 }
             }
         }
@@ -631,6 +652,13 @@ private fun RoutingSettings(store: NightLineStore, settings: AppSettings) {
         )
     }
 
+    ImportRules(store, isFa)
+    NLCard(title = "Xray / sing-box") {
+        SettingSwitch(title=L(isFa,"مسدود کردن UDP روی پورت ۴۴۳ (QUIC)","Block UDP on port 443 (QUIC)"),
+            checked=settings.blockQuic, onCheckedChange={v -> store.updateSettings {it.copy(blockQuic=v)}})
+        SettingSwitch(title=L(isFa,"غیرفعال کردن کش DNS","Disable DNS cache"),
+            checked=settings.disableDnsCache, onCheckedChange={v -> store.updateSettings {it.copy(disableDnsCache=v)}})
+    }
     NLCard(title = L(isFa, "قواعد سفارشی", "Custom rules")) {
         SavedTextField(
             fieldKey = "customDirect",
@@ -759,9 +787,12 @@ private fun AutomationSettings(
 ) {
     val isFa = settings.isPersian
     val scope = rememberCoroutineScope()
-    var downloadUrl by remember { mutableStateOf("") }
+    val port by NightLineVpnService.runningPort.collectAsStateWithLifecycle()
+    val session by NightLineVpnService.connectedSince.collectAsStateWithLifecycle()
+    val running by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
+    var downloadUrl by remember { mutableStateOf("https://speed.cloudflare.com/__down?bytes=1000000") }
     var downloadBusy by remember { mutableStateOf(false) }
-    var speed by remember { mutableStateOf<String?>(null) }
+    var speed by remember(session) { mutableStateOf<String?>(null) }
     NLCard(title = L(isFa, "تست", "Tests")) {
         SavedTextField(
             fieldKey = "realDelayUrl",
@@ -793,8 +824,10 @@ private fun AutomationSettings(
             }
         )
     }
-    if (connectionState == ConnectionState.CONNECTED) {
-        NLCard(title = L(isFa, "سرعت دانلود", "Download speed")) {
+    val activePort=port
+    if (connectionState == ConnectionState.CONNECTED && activePort != null &&
+        running?.kind != com.nightline.ng.engines.api.ProfileKind.AMNEZIAWG) {
+        NLCard(title = L(isFa, "سرعت دریافت و ارسال", "Download and upload")) {
             OutlinedTextField(
                 value = downloadUrl,
                 onValueChange = { downloadUrl = it },
@@ -808,13 +841,14 @@ private fun AutomationSettings(
                 enabled = !downloadBusy && isHttpUrl(downloadUrl),
                 onClick = {
                     downloadBusy = true
+                    val token=session
                     scope.launch {
                         val measured = NodeAnalyzer.measureDownloadThroughSocks(
-                            settings.socksPort,
+                            activePort,
                             downloadUrl.trim(),
                             maxBytes = 1_000_000L
                         )
-                        speed = if (measured > 0) formatSpeed(measured)
+                        if(token==session) speed = if (measured > 0) "↓ "+formatSpeed(measured)
                         else L(isFa, "انجام نشد.", "Failed.")
                         downloadBusy = false
                     }
@@ -826,6 +860,15 @@ private fun AutomationSettings(
                     else L(isFa, "تست", "Test")
                 )
             }
+            OutlinedButton(enabled=!downloadBusy,onClick={
+                downloadBusy=true
+                val token=session
+                scope.launch {
+                    val measured=NodeAnalyzer.uploadTest(activePort)
+                    if(token==session) speed=if(measured>0) "↑ "+formatSpeed(measured) else L(isFa,"انجام نشد.","Failed.")
+                    downloadBusy=false
+                }
+            }) {Text(L(isFa,"ارسال آزمایشی ۵۱۲ کیلوبایت به Cloudflare","Upload 512 KiB to Cloudflare"))}
             if (speed != null) Text(speed!!, style = MonoSmallStyle)
         }
     }

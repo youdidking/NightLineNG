@@ -104,6 +104,7 @@ class ProcessEngineAdapter(
         if (type == EngineType.AMNEZIAWG || type == EngineType.PSIPHON) {
             return "In-process library, not an executable (${type.binaryName})"
         }
+        if(type == EngineType.PATT || type == EngineType.CONCORD) return type.displayName
         cachedVersion?.let { return it }
         val bin = binaryFile()
         if (!bin.exists()) return "Not bundled (${type.binaryName})"
@@ -201,7 +202,7 @@ class ProcessEngineAdapter(
             LogBus.log(type.displayName, msg, "ERROR")
             return@withContext Result.failure(IllegalStateException(msg))
         }
-        if (chainSocksPort != null && (type == EngineType.TOR || type == EngineType.AETHER)) {
+        if (chainSocksPort != null && type in setOf(EngineType.TOR, EngineType.AETHER,EngineType.PATT,EngineType.CONCORD)) {
             _state.value = ConnectionState.ERROR
             val msg = "${type.displayName} has no verified upstream-proxy contract here, so it cannot be the main profile of a chain; it can be the hop."
             LogBus.log(type.displayName, msg, "ERROR")
@@ -231,8 +232,14 @@ class ProcessEngineAdapter(
 
         val safeTagEarly = instanceTag.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
             .ifBlank { "main" }
+        var pattCommand = emptyList<String>()
         val compiledConfig = runCatching {
             when (type) {
+                EngineType.PATT -> {
+                    pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort)
+                    coreReady=!profile.rawConfig.startsWith("patt://psiphon/")
+                    ""
+                }
                 EngineType.TOR -> torrc(profile, socksPort, safeTagEarly)
                 EngineType.AETHER -> {
                     // CLI flags only; identity is the engine's own. Options
@@ -271,6 +278,9 @@ class ProcessEngineAdapter(
             EngineType.XRAY, EngineType.SINGBOX ->
                 listOf(bin.absolutePath, "run", "-c", configFile.absolutePath)
             EngineType.MASQUE -> usqueCommand(bin, configFile, profile, options, socksPort)
+            EngineType.PATT -> pattCommand
+            EngineType.CONCORD -> listOf(bin.absolutePath,"run","-c",configFile.absolutePath,
+                "-d",File(context.noBackupFilesDir,"concord-$safeTag").apply { mkdirs() }.absolutePath)
             EngineType.TOR -> listOf(bin.absolutePath, "-f", configFile.absolutePath)
             EngineType.AETHER -> aetherCommand(bin, profile, options, socksPort)
             // Unreachable: start() refuses the in-process library above.
@@ -303,9 +313,18 @@ class ProcessEngineAdapter(
                     if (profile.aether?.http2 == true) "1" else "0"
             }
             pb.environment()["XRAY_LOCATION_ASSET"] = rulesDir.absolutePath
-            pb.environment()["GOMAXPROCS"] = "2"
-            pb.environment()["GOGC"] = "150"
+            if (type in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.MASQUE)) {
+                val memory = context.getSystemService(android.app.ActivityManager::class.java)
+                val power = context.getSystemService(android.os.PowerManager::class.java)
+                val low = memory?.isLowRamDevice == true
+                pb.environment()["GOMAXPROCS"] = if (low || power?.isPowerSaveMode == true) "1" else "2"
+                pb.environment()["GOGC"] = if (low) "100" else "150"
+                if (low) pb.environment()["GOMEMLIMIT"] = "96MiB"
+            }
 
+            if(type==EngineType.PATT) PattRuntime.environment(context,pb)
+            if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
+            if(type==EngineType.MASQUE) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             val proc = pb.start()
             activeProcess = proc
 
@@ -313,6 +332,8 @@ class ProcessEngineAdapter(
                 runCatching {
                     proc.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line ->
+                            if(type==EngineType.PATT && line.contains("psiphon is ready",true)) coreReady=true
+                            if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
                             if (type == EngineType.TOR && line.contains("Bootstrapped 100%")) coreReady = true
                             if (type == EngineType.AETHER && line.contains("socks5 server listening")) coreReady = true
                             // LogBus redacts credentials before anything is stored.
@@ -367,6 +388,8 @@ class ProcessEngineAdapter(
             "-r", "1s",
             "--udp-timeout", "60s"
         )
+        if (options.masqueRequirePq) command.add("--require-pq")
+        if (options.masqueAlwaysReconnect) command.add("--always-reconnect")
         if (masque?.transport?.uppercase() == "H2") command.add("--http2")
         if (options.enableIpv6 || masque?.enableIpv6 == true) command.add("-6")
         masque?.sni?.takeIf { it.isNotBlank() }?.let { command.addAll(listOf("-s", it.trim())) }
@@ -382,32 +405,24 @@ class ProcessEngineAdapter(
     private fun torrc(profile: ProfileConfig, socksPort: Int, tag: String): String {
         val dataDir = File(context.filesDir, "tor-$tag").apply { mkdirs() }
         val lines = mutableListOf(
-            "SocksPort 127.0.0.1:$socksPort",
+            "SocksPort 127.0.0.1:$socksPort" + (if(profile.tor?.isolateDest==true) " IsolateDestAddr" else ""),
+            "MaxCircuitDirtiness ${(profile.tor?.circuitMinutes ?: 10).coerceIn(5,30)*60}",
+            "ClientUseIPv6 ${if(profile.tor?.ipv6==true) 1 else 0}",
             "DataDirectory ${dataDir.absolutePath}",
             "ClientOnly 1",
             "AvoidDiskWrites 0",
             "Log notice stdout"
         )
-        // geoip/geoip6 ride in the tor-android AAR when CI found them there.
-        listOf("geoip" to "GeoIPFile", "geoip6" to "GeoIPv6File").forEach { (name, key) ->
-            val target = File(dataDir, name)
-            if (!target.exists() || target.length() == 0L) {
-                runCatching {
-                    context.assets.open("tor/$name").use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    }
-                }
-            }
-            if (target.length() > 0L) lines.add("$key ${target.absolutePath}")
-        }
         val country = profile.tor?.exitCountry?.trim()?.lowercase().orEmpty()
         if (country.isNotEmpty()) {
             require(country.length == 2 && country.all { it in 'a'..'z' }) {
                 "Tor exit country must be two letters."
             }
-            require(File(dataDir, "geoip").length() > 0L) {
-                "Tor exit country needs the geoip file, which is not in this build."
+            val (v4,v6) = context.assets.open("geoip/country.bin").use {
+                TorCountries.prepare(it, File(context.filesDir,"tor-countries"))
             }
+            lines.add("GeoIPFile ${v4.absolutePath}")
+            lines.add("GeoIPv6File ${v6.absolutePath}")
             lines.add("ExitNodes {$country}")
             lines.add("StrictNodes 1")
         }
@@ -508,7 +523,7 @@ class ProcessEngineAdapter(
         val proc = activeProcess ?: return@withContext false
         // Tor bootstrap and an Aether endpoint scan take minutes, not the
         // six seconds a local Xray listener needs.
-        val attempts = if (type == EngineType.TOR || type == EngineType.AETHER) 900 else 15
+        val attempts = if (type in setOf(EngineType.TOR,EngineType.AETHER,EngineType.PATT)) 900 else if(type in setOf(EngineType.CONCORD,EngineType.MASQUE)) 75 else 15
         repeat(attempts) {
             if (!isAlive(proc)) {
                 LogBus.log(
@@ -521,7 +536,7 @@ class ProcessEngineAdapter(
             }
             val reachable = localSocksReady(socksPort)
 
-            if (reachable && (coreReady || (type != EngineType.TOR && type != EngineType.AETHER))) {
+            if (reachable && (coreReady || (type != EngineType.TOR && type != EngineType.AETHER && type != EngineType.PATT))) {
                 _state.value = ConnectionState.CONNECTED
                 LogBus.log(type.displayName, "Verified local SOCKS5 listener on 127.0.0.1:$socksPort")
                 return@withContext true

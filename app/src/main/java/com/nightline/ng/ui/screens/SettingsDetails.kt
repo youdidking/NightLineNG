@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,6 +68,8 @@ import java.util.UUID
 @Composable
 internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
+    ManagedProfiles(store,isFa,"warp")
+    WarpFavorites(store,isFa)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val profiles by store.profiles.collectAsState()
@@ -76,6 +79,10 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
     var log by remember { mutableStateOf<String?>(null) }
 
     NLCard(title = "MASQUE (usque)") {
+        SettingSwitch(title=L(isFa,"الزام تبادل کلید ترکیبی ML-KEM","Require hybrid ML-KEM"),
+            checked=settings.masqueRequirePq, onCheckedChange={ v -> store.updateSettings { it.copy(masqueRequirePq=v) } })
+        SettingSwitch(title=L(isFa,"اتصال مجدد حتی در حالت بیکار","Reconnect even while idle"),
+            checked=settings.masqueAlwaysReconnect, onCheckedChange={ v -> store.updateSettings { it.copy(masqueAlwaysReconnect=v) } })
         Spacer(modifier = Modifier.height(NL.space8))
         ChoiceChips(
             options = listOf("H3" to "H3 (QUIC)", "H2" to "H2 (TCP/TLS)"),
@@ -536,8 +543,12 @@ private fun ProfileOptionField(
 @Composable
 internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
+    ManagedProfiles(store,isFa,"tor")
     val profiles by store.profiles.collectAsState()
     var exitCountry by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf("10") }
+    var isolated by remember { mutableStateOf(false) }
+    var v6 by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf("MASQUE") }
     var scan by remember { mutableStateOf("BALANCED") }
     var noize by remember { mutableStateOf("OFF") }
@@ -555,19 +566,16 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     var message by remember { mutableStateOf<String?>(null) }
     NLCard(title = "Tor") {
         Spacer(modifier = Modifier.height(NL.space8))
-        OutlinedTextField(
-            value = exitCountry,
-            onValueChange = { exitCountry = it.take(2); message = null },
-            label = { Text(L(isFa, "کشور خروجی، دو حرف یا خالی", "Exit country, two letters or blank")) },
-            textStyle = MonoStyle,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        CountryMenu(isFa,exitCountry) { exitCountry=it; message=null }
+        Text(L(isFa,"عمر مدار، دقیقه","Circuit lifetime, minutes"))
+        ChoiceChips(listOf("5","10","20","30").map { it to it },minutes) { minutes=it }
+        FilterChip(isolated,{ isolated=!isolated },label={Text("IsolateDestAddr")})
+        FilterChip(v6,{ v6=!v6 },label={Text("IPv6")})
         Spacer(modifier = Modifier.height(NL.space8))
         Button(
             onClick = {
                 val cc = exitCountry.trim().lowercase()
-                if (cc.isNotEmpty() && (cc.length != 2 || cc.any { it !in 'a'..'z' })) {
+                if (cc.isNotEmpty() && (cc.uppercase() !in java.util.Locale.getISOCountries() && cc != "xk")) {
                     message = L(isFa, "کشور باید دو حرف باشد.", "The country must be two letters.")
                 } else {
                     store.addProfile(
@@ -578,7 +586,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                             kind = ProfileKind.TOR,
                             preferredEngine = EngineType.TOR,
                             rawConfig = "tor://direct" + if (cc.isEmpty()) "" else "?exit=$cc",
-                            tor = TorConfig(exitCountry = cc)
+                            tor = TorConfig(cc,minutes.toInt(),isolated,v6)
                         )
                     )
                     message = L(isFa, "پروفایل Tor ذخیره شد.", "Tor profile saved.")
@@ -751,9 +759,13 @@ internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
     val components = listOf(
         Triple("Xray", "libxray.so", "ea4ba94"),
         Triple("sing-box", "libsingbox.so", "c56f922"),
-        Triple("MASQUE · usque", "libusque.so", "6aa03fc"),
+        Triple("MASQUE · usque", "libusque.so", "5.0.0"),
         Triple("Tor", "libtor.so", "0.4.9.17"),
         Triple("Aether", "libaether.so", "e8f06f2"),
+        Triple("PattNG", "libpatt.so", "P83"),
+        Triple("Concord", "libconcord.so", "62ba5f98"),
+        Triple("Lyrebird","liblyrebird.so","P83"),
+        Triple("Psiphon CLI","libpsiphon-tunnel-core.so","P83"),
         Triple("Psiphon", "libgojni.so", "2.0.44"),
         Triple("AmneziaWG", "libnightline-awg.so", "1015ffb"),
         Triple("hev", "libhev-socks5-tunnel.so", "74a76b9"),
@@ -828,7 +840,13 @@ internal fun AboutSettings(settings: AppSettings) {
             "IP Geolocation by DB-IP (https://db-ip.com) · DB-IP Lite · CC BY 4.0",
             "2dust/v2rayNG · GPL-3.0",
             "patterniha/PattNG · GPL-3.0",
+            "concord-net/Concord · GPL-3.0+",
+            "concord-net/FlClash 0.9.6 · WhiteDNS/WhiteVPN",
+            "SnakeYAML Engine · Apache-2.0",
             "CluvexStudio/ZedSecure · AGPL-3.0",
+            "kos19191/warp-scout-src · MIT",
+            "joycecurcirt539-dot/Mirrly-TG-Proxy",
+            "https://github.com/DrAlanK/Alan-RIP-Dpi-Android",
             "QW-AI-Code/Aether · AGPL-3.0-or-later",
             "guardianproject/tor-android + tor · BSD-3-Clause",
             "xjasonlyu/tun2socks · MIT",

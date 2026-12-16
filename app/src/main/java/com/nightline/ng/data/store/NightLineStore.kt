@@ -63,7 +63,7 @@ class NightLineStore(context: Context) {
     /** Corrupt files that were quarantined instead of silently treated as empty. */
     val storageWarnings: StateFlow<List<String>> = _storageWarnings.asStateFlow()
 
-    private val _profiles = MutableStateFlow(loadProfiles())
+    private val _profiles = MutableStateFlow(loadProfiles().map { it.copy(countryCode=null) })
     val profiles: StateFlow<List<ProfileConfig>> = _profiles.asStateFlow()
 
     private val _subscriptions = MutableStateFlow(loadSubs())
@@ -76,6 +76,8 @@ class NightLineStore(context: Context) {
     val selectedProfileId: StateFlow<String?> = _selectedProfileId.asStateFlow()
 
     /** Re-read everything from disk (after a restore, or to check a write). */
+    init { scheduleCountryEnrichment(_profiles.value) }
+
     fun reloadFromDisk() = synchronized(lock) {
         _profiles.value = loadProfiles()
         _subscriptions.value = loadSubs()
@@ -132,6 +134,8 @@ class NightLineStore(context: Context) {
     private fun chainErrorIn(all: List<ProfileConfig>, profileId: String): String? {
         val profile = all.find { it.id == profileId } ?: return "Profile not found."
         val chainId = profile.chainProfileId ?: return null
+        if (profile.rawConfig.startsWith("masque://",true) || profile.rawConfig.startsWith("nlx://") || profile.rawConfig.startsWith("nlo://"))
+            return "Use the group editor for this profile."
         if (chainId == profile.id) return "A profile cannot be its own chain hop."
         val hop = all.find { it.id == chainId } ?: return "Chain member is missing."
         if (hop.kind == ProfileKind.AMNEZIAWG || hop.preferredEngine == EngineType.AMNEZIAWG) {
@@ -210,7 +214,7 @@ class NightLineStore(context: Context) {
      * rather than a stale good number.
      */
     // One atomic write per run. Discard results for profiles edited during the test.
-    fun saveBatch(snapshot: List<ProfileConfig>, results: Map<String,Int>) {
+    fun saveBatch(snapshot: List<ProfileConfig>, results: Map<String,Int>, method:String="HTTP") {
         if (results.isEmpty()) return
         val before = snapshot.associateBy { it.id }
         synchronized(lock) {
@@ -219,7 +223,7 @@ class NightLineStore(context: Context) {
                 val ms = results[item.id] ?: return@map item
                 if (before[item.id]?.rawConfig != item.rawConfig || before[item.id]?.chainProfileId != item.chainProfileId)
                     return@map item
-                item.copy(lastPingMs = if (ms > 0) ms else -1, lastTestedMillis = now,
+                item.copy(lastTestType=method,lastPingMs = if (ms > 0) ms else -1, lastTestedMillis = now,
                     successCount = item.successCount + if (ms > 0) 1 else 0,
                     failureCount = item.failureCount + if (ms > 0) 0 else 1)
             }
@@ -233,7 +237,7 @@ class NightLineStore(context: Context) {
         applyProfiles(
             _profiles.value.map {
                 if (it.id != id) it else it.copy(
-                    lastPingMs = if (success && delayMs > 0) delayMs else -1,
+                    lastTestType="HTTP", lastPingMs = if (success && delayMs > 0) delayMs else -1,
                     successCount = it.successCount + if (success) 1 else 0,
                     failureCount = it.failureCount + if (success) 0 else 1,
                     lastTestedMillis = now
@@ -249,12 +253,9 @@ class NightLineStore(context: Context) {
      */
     fun updateProfilePing(id: String, pingMs: Int) {
         val profile = _profiles.value.find { it.id == id } ?: return
-        val raw = profile.rawConfig.trim().lowercase()
-        val udpOnly = profile.kind == ProfileKind.WIREGUARD || profile.kind == ProfileKind.MASQUE ||
-            profile.kind == ProfileKind.AMNEZIAWG ||
-            profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER || profile.kind == ProfileKind.PSIPHON ||
-            raw.startsWith("hysteria://") || raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
-        if (!udpOnly) recordTestResult(id, pingMs)
+        if(profile.chainProfileId==null && !com.nightline.ng.data.network.NodeAnalyzer.isUdpOnly(profile)) {
+            saveBatch(listOf(profile),mapOf(id to pingMs),"TCP")
+        }
     }
 
     /** Returns how many profiles were actually added (duplicates excluded). */
@@ -334,6 +335,7 @@ class NightLineStore(context: Context) {
         }
         when (val result = fetched.getOrThrow()) {
             Fetched.NotModified -> synchronized(lock) {
+                if (_subscriptions.value.none { it == sub }) return@synchronized "Subscription changed."
                 applySubs(_subscriptions.value.map {
                     if (it.id == id) it.copy(lastUpdatedMillis = System.currentTimeMillis(), lastError = null) else it
                 })
@@ -347,18 +349,18 @@ class NightLineStore(context: Context) {
                     return@withContext "Sync failed: no valid nodes in the response; existing nodes kept."
                 }
                 synchronized(lock) {
-                    if (_subscriptions.value.none { it.id == id }) return@synchronized "Subscription was deleted."
+                    if (_subscriptions.value.none { it == sub }) return@synchronized "Subscription changed. Refresh again."
                     val selectedRaw = _profiles.value.find { it.id == _selectedProfileId.value }?.rawConfig
                     val kept = _profiles.value.filterNot { it.group == sub.name }
                     // Merge, do not replace (Aether): a node that is still in
                     // the subscription keeps its id, pin, chain, country and
                     // whole test history, so a refresh never resets learning.
                     val previous = _profiles.value.filter { it.group == sub.name }
-                        .associateBy { it.rawConfig.trim() }
-                    val merged = parsed.map { node ->
-                        previous[node.rawConfig.trim()]?.let { old ->
+                        .associateBy { duplicateKey(it) }
+                    val merged = parsed.distinctBy { duplicateKey(it) }.map { node ->
+                        previous[duplicateKey(node)]?.let { old ->
                             node.copy(
-                                id = old.id, lastPingMs = old.lastPingMs, countryCode = old.countryCode,
+                                id = old.id, lastTestType=old.lastTestType, lastPingMs = old.lastPingMs, countryCode = old.countryCode,
                                 successCount = old.successCount, failureCount = old.failureCount,
                                 lastTestedMillis = old.lastTestedMillis, pinned = old.pinned,
                                 chainProfileId = old.chainProfileId
@@ -367,7 +369,8 @@ class NightLineStore(context: Context) {
                     }
                     val seen = kept.map { duplicateKey(it) }.toMutableSet()
                     val fresh = merged.filter { seen.add(duplicateKey(it)) }
-                    val reselected = (kept + fresh).find { it.rawConfig == selectedRaw }?.id
+                    val reselected = _selectedProfileId.value?.takeIf { current -> (kept+fresh).any { it.id==current } }
+                        ?: (kept + fresh).find { it.rawConfig == selectedRaw }?.id
                         ?: _selectedProfileId.value?.takeIf { current -> kept.any { it.id == current } }
                         ?: fresh.firstOrNull()?.id
                     applyProfiles(kept + fresh, preferredSelectedId = reselected)
@@ -700,9 +703,31 @@ class NightLineStore(context: Context) {
      * or seconds must not collapse into one. The key is in memory only
      * and is never logged.
      */
-    private fun duplicateKey(profile: ProfileConfig): String =
-        profile.group.trim().lowercase() + "\n" + profile.rawConfig.trim() +
-            if (profile.kind == ProfileKind.AETHER) "\n" + profile.aether.toString() else ""
+    private fun duplicateKey(profile: ProfileConfig): String {
+        val raw=profile.rawConfig.trim()
+        val identity=when(raw.substringBefore("://","").lowercase()) {
+            "vless","trojan","ss","tuic","hysteria","hysteria2","hy2","socks","socks5","ssh","anytls" -> raw.substringBefore('#')
+            "vmess" -> UniversalConfigParser.vmessFields(raw)?.minus("ps")?.toSortedMap()?.let {
+                "vmess:" + it.entries.joinToString("") { (k,v) -> "${k.length}:$k${v.length}:$v" }
+            } ?: raw
+            "nlclash" -> runCatching {
+                "clash:"+kotlinx.serialization.json.JsonObject((com.nightline.ng.engines.manager.ClashConfig.decode(raw)-"name").toSortedMap()).toString()
+            }.getOrDefault(raw)
+            else -> raw
+        }
+        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor
+    }
+
+    fun copyToGroup(ids:Set<String>,group:String):Int = synchronized(lock) {
+        val label=group.trim()
+        if(label.isEmpty() || label.length>60 || _subscriptions.value.any { it.name.equals(label,true) }) return@synchronized 0
+        val seen=_profiles.value.map { duplicateKey(it) }.toMutableSet()
+        val copies=_profiles.value.filter { it.id in ids }.map {
+            it.copy(id=java.util.UUID.randomUUID().toString(), group=label)
+        }.filter { seen.add(duplicateKey(it)) }
+        if(copies.isNotEmpty()) applyProfiles(_profiles.value+copies)
+        copies.count { copy -> _profiles.value.any { it.id==copy.id } }
+    }
 
     private fun applyProfiles(list: List<ProfileConfig>, preferredSelectedId: String? = _selectedProfileId.value) {
         if (!writeAtomically(profilesFile, json.encodeToString(list))) return

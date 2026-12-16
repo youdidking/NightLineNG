@@ -14,6 +14,12 @@ class NightLineAppVpnService : NightLineVpnService() {
     override fun loadRequest(intent: Intent?): StartRequest {
         val store = NightLineStore.get(applicationContext)
         val id = if (intent == null) store.selectedProfileId.value else intent.getStringExtra(EXTRA_ID)
+        if(intent?.getBooleanExtra(SessionLauncher.DNS_REQUEST,false)==true && id==SessionLauncher.dnsSession.id) {
+            val opts=store.settings.value.toRuntimeOptions().copy(operatingMode=MODE_VPN,
+                dnsOnly=true,dnsServer="192.0.2.53",enableIpv6=false,perAppMode="OFF",tunBridge="HEV",
+                routingPreset="ALL_PROXY",enableFragment=false,chainProfileId="")
+            return StartRequest(SessionLauncher.dnsSession,opts,null)
+        }
         val profiles = store.profiles.value
         val profile = profiles.firstOrNull { it.id == id } ?: error("No profile selected.")
         store.chainError(profile.id)?.let { error(it) }

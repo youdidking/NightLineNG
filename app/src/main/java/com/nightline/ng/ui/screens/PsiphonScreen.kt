@@ -77,6 +77,10 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
                     "Could not import this file. Check its format and size.")
         }
     }
+    ManagedProfiles(store,fa,"psiphon")
+    var manual by remember { mutableStateOf(false) }
+    TextButton(onClick={manual=!manual}) { Text(L(fa,"پیشرفته · تنظیمات شخصی سایفون","Advanced · Custom Psiphon")) }
+    if(!manual) return
     NLCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PsiphonIcon(Modifier.padding(end = NL.space12).size(38.dp))

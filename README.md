@@ -16,6 +16,23 @@
 - نمودار زندهٔ دریافت و ارسال و نمایش اختیاری IP خروجی
 - پرچم‌های آفلاین، شش تم و امکان کاهش حرکت
 - انتخاب برنامه‌ها، تنظیم DNS و اتصال مجدد هنگام جابه‌جایی بین شبکه‌ها
+- گروه و زنجیرهٔ Xray، بکاپ رمزگذاری‌شدهٔ WebDAV و اتصال سیستمی IKEv2 در اندروید ۱۱ به بالا
+
+### شروع سریع
+
+۱. در **نودها** لینک، QR یا فایل خود را وارد کنید. برای Clash، نودهای سازگار از بخش `proxies` خوانده می‌شوند. گروه‌های مسیریابی و قوانین فایل وارد نمی‌شوند.
+
+۲. در منوی **ابزار نودها** انتخاب چندتایی را فعال کنید. می‌توانید نودهای منتخب را در گروه محلی کپی کنید یا تست بگیرید. TCP زمان اتصال به سرور را نشان می‌دهد. HTTP 204 مسیر عبور ترافیک را هم بررسی می‌کند. برای سایفون، Tor و Aether بعد از اتصال از خانه تست بگیرید.
+
+۳. از **خانه** حالت VPN یا پروکسی را انتخاب کنید. در حالت پروکسی می‌توانید SOCKS محلی را در تلگرام باز کنید. دکمهٔ «فقط DNS» درخواست‌های DNS سیستم را به DoH می‌فرستد. ترافیک دیگر مستقیم می‌ماند. برنامه‌هایی که DNS اختصاصی دارند ممکن است از این مسیر استفاده نکنند.
+
+### اتصال بدون وارد کردن لینک
+
+- **سایفون** در تنظیمات، کشور و روش را انتخاب کنید و «ذخیره و انتخاب» را بزنید. مسیر PattNG روی اندروید ۱۰ به بالا فایل JSON نمی‌خواهد.
+- **Tor** در تنظیمات Tor و Aether، کشور، عمر مدار و جداسازی مقصد را انتخاب کنید. تنظیم پل در کارت جداگانهٔ Tor با PattNG قرار دارد.
+- **WARP** در MASQUE، پروتکل را انتخاب و پس از پذیرش شرایط، کلید را ثبت کنید. کشور خودکار برای شروع مناسب است. ثبت کلید و پذیرش منطقه به شبکه و سرویس وابسته‌اند.
+
+پرچم کنار نود از نشانی سرور و پایگاه DB-IP به دست می‌آید. برای نام‌های دامنه، تبدیل نام به IP ممکن است به DNS نیاز داشته باشد. برای دیدن **IP خروجی** پس از اتصال روی «نمایش» بزنید. درخواست از مسیر اتصال به ipwho.is می‌رود و امکان مقایسه با Cloudflare وجود دارد. در تونل مستقیم AmneziaWG این استعلام در دسترس نیست.
 
 </div>
 
@@ -51,3 +68,11 @@
 </details>
 
 <p align="center">Open-source VPN and proxy client for Android · <a href="THIRD_PARTY_NOTICES.md">Credits &amp; licenses</a></p>
+
+### ساخت با GitHub Actions
+
+فایل‌ها را در ریشهٔ مخزن قرار دهید و پوشهٔ `.github` را نگه دارید. از تب **Actions**، گردش کار **Build & Release NightLineNG** و سپس **Run workflow** را انتخاب کنید. حالت `preview` برای آزمایش است و در هر اجرا کلید موقت جدید می‌سازد. برای به‌روزرسانی روی نسخهٔ نصب‌شده، امضای ثابت لازم است. خروجی‌های ARM64 و ARMv7 را از **Artifacts** همان اجرا بگیرید.
+
+### Credits
+
+[PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)

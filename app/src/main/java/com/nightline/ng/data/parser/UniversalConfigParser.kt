@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.net.URI
+import com.nightline.ng.engines.manager.SingleOutbound
 import java.net.URLDecoder
 import com.nightline.ng.engines.api.NightLineBase64
 import java.util.UUID
@@ -34,7 +35,7 @@ object UniversalConfigParser {
 
     private val schemes = listOf(
         "vless://", "vmess://", "trojan://", "hysteria://", "hysteria2://", "hy2://",
-        "anytls://", "tuic://", "ss://", "socks5://", "socks://", "https-proxy://", "http://", "ssh://", "wireguard://"
+        "anytls://", "tuic://", "ss://", "socks4://", "socks4a://", "masque://", "patt://", "nlclash://", "nlx://", "nlo://", "aether://", "socks5://", "socks://", "https-proxy://", "http://", "ssh://", "wireguard://"
     )
 
     fun parsePayload(rawBody: String, groupName: String = "Manual"): List<ProfileConfig> =
@@ -44,6 +45,8 @@ object UniversalConfigParser {
         val trimmed = rawBody.trim().trim('\uFEFF')
         if (trimmed.isEmpty() || depth > 2 || trimmed.length > 4_000_000) return emptyList()
 
+        if (Regex("(?m)^proxies:[ \t]*").containsMatchIn(trimmed))
+            return com.nightline.ng.engines.manager.ClashConfig.importProfiles(trimmed,groupName)
         if (isWireGuardIni(trimmed)) {
             return parseWireGuardIni(trimmed, groupName)?.let { listOf(it) } ?: emptyList()
         }
@@ -85,6 +88,7 @@ object UniversalConfigParser {
             return@runCatching out
         }
         val root = element.jsonObject
+        if (root["proxies"] is JsonArray) return@runCatching com.nightline.ng.engines.manager.ClashConfig.importProfiles(root.toString(),groupName)
 
         // SIP008 subscriptions are lists of Shadowsocks accounts. Only accept
         // records the native SIP002 builder supports, never drop a plugin silently.
@@ -143,9 +147,9 @@ object UniversalConfigParser {
             return@runCatching nodes.mapIndexedNotNull { i, u -> uriToProfile(u, groupName, i + 1) }
         }
 
-        // A full core config only: Xray outbounds carry "protocol", sing-box
-        // outbounds/endpoints carry "type". A lone outbound or an unrelated
-        // JSON document is rejected rather than stored as an unusable profile.
+        if ("outbounds" !in root && "inbounds" !in root && ("protocol" in root || "type" in root)) {
+            return@runCatching listOfNotNull(uriToProfile(SingleOutbound.encode(root),groupName,1))
+        }
         val outbounds = (root["outbounds"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val endpoints = (root["endpoints"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val isXray = outbounds.any { it["protocol"] is JsonPrimitive }
@@ -178,7 +182,7 @@ object UniversalConfigParser {
         // match still has to pass isValidUri, so an ordinary web address with
         // no explicit proxy port never becomes a node.
         val pattern = Regex(
-            "(?i)(vless|vmess|trojan|hysteria|hysteria2|hy2|anytls|https-proxy|tuic|ss|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
+            "(?i)(vless|vmess|trojan|hysteria|hysteria2|hy2|anytls|https-proxy|tuic|ss|masque|aether|socks4a|socks4|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
         )
         return pattern.findAll(text).map { it.value.trimEnd('.', ',', ';') }.toList()
     }
@@ -246,10 +250,26 @@ object UniversalConfigParser {
 
     private fun uriToProfile(uri: String, groupName: String, idx: Int): ProfileConfig? {
         val scheme = uri.substringBefore("://", "").lowercase()
+        if (scheme == "patt") return if (com.nightline.ng.engines.manager.PattRuntime.valid(uri))
+            ProfileConfig(UUID.randomUUID().toString(),uri.removePrefix("patt://").substringBefore('/').uppercase(),groupName,
+                preferredEngine=EngineType.PATT,rawConfig=uri) else null
+        if (scheme == "nlclash") return com.nightline.ng.engines.manager.ClashConfig.profile(uri,groupName)
+        if (scheme == "nlo") return runCatching {
+            val obj = SingleOutbound.decode(uri)
+            val engine = SingleOutbound.engine(obj)
+            val name = (obj["tag"] as? JsonPrimitive)?.content?.take(100).orEmpty().ifBlank { engine.displayName + " outbound" }
+            ProfileConfig(UUID.randomUUID().toString(),name,groupName,preferredEngine=engine,rawConfig=uri)
+        }.getOrNull()
+        if (scheme == "nlx") return runCatching {
+            val profile = ProfileConfig(UUID.randomUUID().toString(), "Xray · " + uri.removePrefix("nlx://").substringBefore('/').take(16), groupName, rawConfig = uri)
+            com.nightline.ng.engines.manager.ConfigCompiler.compile(profile,EngineType.XRAY)
+            profile
+        }.getOrNull()
+        if (scheme == "aether") return parseAether(uri, groupName)
         if (scheme == "wireguard") return parseWireGuardUri(uri, groupName)
         if (!isValidUri(uri, scheme)) return null
         val engine = when (scheme) {
-            "hysteria", "hysteria2", "hy2", "tuic", "ssh", "https-proxy", "anytls" -> EngineType.SINGBOX
+            "hysteria", "hysteria2", "hy2", "socks4", "socks4a", "tuic", "ssh", "https-proxy", "anytls" -> EngineType.SINGBOX
             else -> EngineType.XRAY
         }
         return ProfileConfig(
@@ -269,6 +289,7 @@ object UniversalConfigParser {
         return when (scheme) {
             "vmess" -> vmessFields(uri) != null
             "ss" -> shadowsocksHostPort(uri) != null
+            "masque" -> runCatching { com.nightline.ng.engines.manager.MasqueLink.build(uri,true) }.isSuccess
             else -> runCatching {
                 val u = URI(uri)
                 val host = u.host
@@ -286,6 +307,7 @@ object UniversalConfigParser {
                     "tuic" -> user.contains(':') &&
                         user.substringBefore(':').isNotBlank() &&
                         user.substringAfter(':').isNotBlank()
+                    "socks4", "socks4a" -> u.port in 1..65535 && u.userInfo.orEmpty().none { it == ':' || it == '\u0000' }
                     "ssh" -> user.substringBefore(':').isNotBlank()
                     "hysteria", "hysteria2", "hy2", "socks", "socks5", "http", "https-proxy" -> true
                     else -> false

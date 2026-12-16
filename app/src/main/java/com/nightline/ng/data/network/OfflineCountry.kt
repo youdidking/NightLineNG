@@ -118,6 +118,12 @@ object OfflineCountry {
 
     @Volatile private var cached: CountryTable? = null
 
+    // Receives only addresses already validated by NodeAnalyzer.validExit.
+    internal fun compareExit(context:Context, exit:NodeAnalyzer.ExitLocation):String? = runCatching {
+        require(exit.address.matches(Regex("[0-9A-Fa-f:.]+")) && (':' in exit.address || exit.address.count { it=='.' }==3))
+        load(context).lookup(InetAddress.getByName(exit.address))
+    }.getOrNull()
+
     private fun load(context: Context): CountryTable {
         cached?.let { return it }
         return synchronized(this) {
@@ -172,7 +178,7 @@ object OfflineCountry {
                                 emptyList()
                             }
                         }
-                        val code = addresses.firstNotNullOfOrNull { table.lookup(it) }
+                        val code = addresses.map { table.lookup(it) }.distinct().singleOrNull()
                         Triple(profile.id, code, addresses.isEmpty())
                     }
                 }

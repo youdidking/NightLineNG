@@ -72,6 +72,11 @@ object AccountGenerators {
         var process: Process? = null
         try {
             val started = ProcessBuilder(usqueBin.absolutePath, "-c", configFile.absolutePath, "register", "-a")
+                .apply {
+                    environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+                    environment()["HOME"]=accountDir.absolutePath
+                    environment()["TMPDIR"]=context.cacheDir.absolutePath
+                }
                 .directory(accountDir)
                 .redirectErrorStream(true)
                 .start()

@@ -24,6 +24,8 @@ enum class EngineType(
     // API 26, so the adapter refuses it below that instead of breaking API 24.
     TOR("Tor", "libtor.so"),
     AETHER("Aether", "libaether.so"),
+    PATT("Aether · PattNG", "libpatt.so"),
+    CONCORD("Concord","libconcord.so"),
     PSIPHON("Psiphon", "libgojni.so")
 }
 
@@ -137,6 +139,12 @@ data class RuntimeOptions(
     /** UDP on the local SOCKS inbound. */
     val enableUdp: Boolean = true,
     /** Xray sockopt.tcpFastOpen on the proxy outbound. */
+    val blockQuic: Boolean = false,
+    val disableDnsCache: Boolean = false,
+    val dnsOnly:Boolean=false,
+    val fallbackDoh:String="",
+    val masqueRequirePq: Boolean = false,
+    val masqueAlwaysReconnect: Boolean = false,
     val tcpFastOpen: Boolean = false
 )
 
@@ -192,7 +200,8 @@ data class WireGuardParams(
 @Serializable
 data class TorConfig(
     /** Two-letter exit country, blank = Tor's own choice. Needs geoip. */
-    val exitCountry: String = ""
+    val exitCountry: String = "",
+    val circuitMinutes:Int=10, val isolateDest:Boolean=false, val ipv6:Boolean=false
 )
 
 /**
@@ -346,7 +355,8 @@ data class ProfileConfig(
     val pinned: Boolean = false,
     val chainProfileId: String? = null,
     // null honors the imported default, "" requests automatic selection.
-    val psiphonRegion: String? = null
+    val psiphonRegion: String? = null,
+    val lastTestType:String?=null
 )
 
 interface VpnEngine {

@@ -9,6 +9,10 @@ import com.nightline.ng.network.vpn.NightLineVpnService
 /** Pass only a small reference through Binder. Large profiles, subscription
  * secrets and routing rules remain in app storage until the service starts. */
 object SessionLauncher {
+    // This in-memory action cannot be selected by an imported profile, boot or a subscription.
+    val dnsSession=ProfileConfig("nightline:dns","DNS only · DoH","DNS",
+        preferredEngine=com.nightline.ng.engines.api.EngineType.SINGBOX,rawConfig="nightline:dns")
+    const val DNS_REQUEST="com.nightline.ng.DNS_ONLY"
     data class Prepared(val intent: Intent, val proxyOnly: Boolean)
 
     fun prepare(
@@ -17,10 +21,12 @@ object SessionLauncher {
         profile: ProfileConfig,
         forceFragment: Boolean = false
     ): Result<Prepared> = runCatching {
-        store.chainError(profile.id)?.let { error(it) }
-        val proxy = store.settings.value.operatingMode == NightLineVpnService.MODE_PROXY_ONLY
+        val onlyDns=profile===dnsSession
+        if(!onlyDns) store.chainError(profile.id)?.let { error(it) }
+        val proxy = !onlyDns && store.settings.value.operatingMode == NightLineVpnService.MODE_PROXY_ONLY
         val intent = Intent(context, NightLineAppVpnService::class.java).apply {
             action = NightLineVpnService.ACTION_START
+            putExtra(DNS_REQUEST,onlyDns)
             putExtra(NightLineVpnService.EXTRA_ID, profile.id)
             putExtra(NightLineVpnService.EXTRA_FRAGMENT, forceFragment)
             putExtra(NightLineVpnService.EXTRA_PROXY, proxy)

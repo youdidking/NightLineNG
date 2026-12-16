@@ -197,7 +197,7 @@ class UxUnitTests {
         assertNull(profile.wireGuard)
         assertNull(profile.chainProfileId)
         assertEquals(1, validated.clearedChains)
-        assertEquals("DE", profile.countryCode)
+        assertNull(profile.countryCode)
         assertEquals(65534, validated.backup.settings.socksPort)
         assertEquals("OFF", validated.backup.settings.perAppMode)
         assertEquals(576, validated.backup.settings.mtu)

@@ -10,7 +10,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.nightline.ng.engines.api.flagHint
 import com.nightline.ng.data.network.NodeAnalyzer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +75,7 @@ internal fun formatDateTime(millis: Long?): String =
  * file and a WireGuard profile are fine, exactly as in the backend check.
  */
 internal fun isUntestableRawJson(profile: ProfileConfig): Boolean =
+    profile.preferredEngine in setOf(EngineType.PATT,EngineType.PSIPHON) ||
     profile.kind == ProfileKind.AMNEZIAWG || profile.preferredEngine == EngineType.AMNEZIAWG ||
         profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||
         profile.preferredEngine == EngineType.TOR ||
@@ -193,7 +193,7 @@ internal fun SavedTextField(
     validate: (String) -> String? = { null },
     onSave: (String) -> Unit
 ) {
-    var draft by remember(fieldKey) { mutableStateOf(initial) }
+    var draft by remember(fieldKey, initial) { mutableStateOf(initial) }
     var error by remember(fieldKey) { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
@@ -454,7 +454,7 @@ internal fun SearchField(
 // Imported flag hints are labels only. ExitInfo always uses the live result.
 internal fun profileBadge(profile: ProfileConfig): String =
     NodeAnalyzer.detectCountryCode(profile).takeIf { flagImage(it) != null }
-        ?: profile.name.flagHint() ?: "--"
+        ?: "--"
 
 @Composable
 internal fun CountryBadge(code: String) {

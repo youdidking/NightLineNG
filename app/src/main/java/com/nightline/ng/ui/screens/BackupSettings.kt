@@ -211,6 +211,7 @@ internal fun BackupSettings(
         )
     }
 
+    DavBackup(store,isFa,!sessionLive && !busy) { pending=it }
     val restoring = pending
     if (restoring != null) {
         val backup = restoring.backup

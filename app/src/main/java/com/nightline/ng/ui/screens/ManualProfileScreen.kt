@@ -194,6 +194,7 @@ internal fun ManualProfileScreen(
                         secret = true
                     ) { set(fields.copy(password = it)) }
                 }
+                ManualProtocol.SOCKS4, ManualProtocol.SOCKS4A -> ManualField("User ID", fields.username) { set(fields.copy(username = it)) }
                 ManualProtocol.SOCKS, ManualProtocol.HTTP, ManualProtocol.HTTPS_PROXY -> {
                     ManualField(L(isFa, "نام کاربری (اختیاری)", "Username (optional)"), fields.username) {
                         set(fields.copy(username = it))

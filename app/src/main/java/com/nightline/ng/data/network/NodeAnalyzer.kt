@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.net.InetAddress
@@ -58,10 +59,16 @@ object NodeAnalyzer {
 
     /** UDP-only or serverless (Tor/Aether) profiles: a TCP connect proves nothing. */
     fun isUdpOnly(profile: ProfileConfig): Boolean {
+        if (profile.rawConfig.startsWith("patt://")) return true
+        if (profile.rawConfig.startsWith("nlclash://")) return runCatching {
+            com.nightline.ng.engines.manager.ClashConfig.decode(profile.rawConfig)["type"]?.toString()?.trim(34.toChar()) in setOf("tuic","hysteria2","wireguard")
+        }.getOrDefault(true)
         if (profile.kind == ProfileKind.WIREGUARD || profile.kind == ProfileKind.MASQUE ||
             profile.kind == ProfileKind.AMNEZIAWG ||
             profile.kind == ProfileKind.PSIPHON || profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER) return true
         val raw = profile.rawConfig.trim().lowercase()
+        if (raw.startsWith("masque://")) return !raw.contains("alpn=h2")
+        if (raw.startsWith("nlx://")) return true
         return raw.startsWith("hysteria://") || raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
     }
 
@@ -297,7 +304,7 @@ object NodeAnalyzer {
 
     /**
      * DoH endpoints the user listed (Alan/ZedSecure scan resolvers; here the
-     * list is the user's, at most 16, HTTPS only, one RFC 8484 query each and
+     * list is the user's, at most 16, one question each and
      * the answer must be a real DNS response, not just an HTTP 200).
      */
     suspend fun checkUserDohEndpoints(
@@ -305,23 +312,28 @@ object NodeAnalyzer {
         timeoutMs: Long = 4000
     ): List<DohCheckResult> = coroutineScope {
         val targets = urls.map { it.trim() }.distinct()
-            .filter { it.startsWith("https://") && isHttpUrl(it) }.take(16)
+            .filter { (it.startsWith("https://") && isHttpUrl(it)) || it.substringBefore("://") in setOf("tls","udp","tcp") }.take(16)
         val semaphore = Semaphore(4)
         targets.map { url ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
                     val start = System.nanoTime()
                     val ok = runCatching {
-                        val body = dnsQueryExampleCom()
+                        val query=dnsQueryExampleCom()
+                        if(!url.startsWith("https://")) {
+                            val id=java.security.SecureRandom().nextInt(65536)
+                            query[0]=(id ushr 8).toByte()
+                            query[1]=id.toByte()
+                            return@runCatching ResolverCheck.check(url,query,timeoutMs.coerceIn(500,8000).toInt())
+                        }
+                        val body = query
                             .toRequestBody("application/dns-message".toMediaType())
                         plainClient(timeoutMs).newCall(
                             Request.Builder().url(url)
                                 .header("Accept", "application/dns-message").post(body).build()
                         ).execute().use { resp ->
                             val bytes = resp.peekBody(65_536L).bytes()
-                            resp.isSuccessful && bytes.size in 12..65535 &&
-                                bytes[0] == 0x12.toByte() && bytes[1] == 0x34.toByte() &&
-                                (bytes[2].toInt() and 0x80) != 0 && (bytes[3].toInt() and 0x0F) == 0
+                            resp.isSuccessful && ResolverCheck.validReply(query,bytes)
                         }
                     }.getOrDefault(false)
                     DohCheckResult(url, if (ok) elapsedMs(start) else -1, ok)
@@ -330,7 +342,43 @@ object NodeAnalyzer {
         }.awaitAll()
     }
 
-    private fun dnsQueryExampleCom(): ByteArray {
+    internal fun validJsonDns(text:String):Boolean = runCatching {
+        if (text.length>65535) return false
+        val doc = Json.parseToJsonElement(text) as JsonObject
+        if ((doc["Status"] as? JsonPrimitive)?.content!="0") return false
+        val records=doc["Answer"] as? JsonArray ?: return false
+        records.any { item ->
+            val rr=item as? JsonObject ?: return@any false
+            val ip=(rr["data"] as? JsonPrimitive)?.content.orEmpty()
+            val domain=(rr["name"] as? JsonPrimitive)?.content.orEmpty().trimEnd('.')
+            (rr["type"] as? JsonPrimitive)?.content=="1" && domain.equals("example.com",true) &&
+                ip.split('.').let { it.size==4 && it.all { part -> part.length in 1..3 && part.toIntOrNull() in 0..255 } }
+        }
+    }.getOrDefault(false)
+
+    // JSON is a diagnostic transport. Only wire-format DoH can be applied to the VPN.
+    suspend fun checkJsonDns(urls:List<String>):List<DohCheckResult> = coroutineScope {
+        val limit=Semaphore(3)
+        val client=plainClient(4000).newBuilder().followRedirects(false).build()
+        urls.map(String::trim).filter {it.startsWith("https://") && isHttpUrl(it)}.distinct().take(16).map {url ->
+            async(Dispatchers.IO) {
+                limit.withPermit {
+                    val start=System.nanoTime()
+                    val ok=runCatching {
+                        val dest=url.toHttpUrl().newBuilder().setQueryParameter("name","example.com")
+                            .setQueryParameter("type","A").build()
+                        val request=Request.Builder().url(dest).header("Accept","application/dns-json").build()
+                        client.newCall(request).execute().use {
+                            it.isSuccessful && validJsonDns(it.peekBody(65536).string())
+                        }
+                    }.getOrDefault(false)
+                    DohCheckResult(url,if(ok) elapsedMs(start) else -1,ok)
+                }
+            }
+        }.awaitAll()
+    }
+
+    internal fun dnsQueryExampleCom(): ByteArray {
         val out = mutableListOf<Byte>()
         out += listOf(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0).map { it.toByte() }
         for (label in listOf("example", "com")) {
@@ -363,7 +411,7 @@ object NodeAnalyzer {
                     resp.body?.byteStream()?.use { input ->
                         val buffer = ByteArray(32 * 1024)
                         while (total < cap) {
-                            val read = input.read(buffer)
+                            val read = input.read(buffer,0,minOf(buffer.size.toLong(),cap-total).toInt())
                             if (read < 0) break
                             total += read
                         }
@@ -371,6 +419,19 @@ object NodeAnalyzer {
                     val seconds = (System.nanoTime() - start) / 1_000_000_000.0
                     if (total == 0L || seconds <= 0.0) -1L else (total / seconds).toLong()
                 }
+        }.getOrDefault(-1L)
+    }
+
+    suspend fun uploadTest(port:Int):Long = withContext(Dispatchers.IO) {
+        if (port !in 1024..65535) return@withContext -1L
+        runCatching {
+            val bytes=ByteArray(512*1024).also { java.security.SecureRandom().nextBytes(it) }
+            val request=Request.Builder().url("https://speed.cloudflare.com/__up")
+                .post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
+            val start=System.nanoTime()
+            socksClient(port,15000L).newCall(request).execute().use {
+                if(!it.isSuccessful) -1L else bytes.size * 1000000000L / (System.nanoTime()-start).coerceAtLeast(1L)
+            }
         }.getOrDefault(-1L)
     }
 
@@ -547,6 +608,16 @@ object NodeAnalyzer {
         val raw = profile.rawConfig.trim()
         val lower = raw.lowercase()
         return when {
+            lower.startsWith("nlx://") -> null
+            lower.substringBefore(":") in setOf("patt","psiphon","tor","aether") -> null
+            lower.startsWith("nlclash://") -> runCatching {
+                val obj=com.nightline.ng.engines.manager.ClashConfig.decode(raw)
+                (obj.getValue("server") as JsonPrimitive).content to (obj.getValue("port") as JsonPrimitive).content.toInt()
+            }.getOrNull()
+            lower.startsWith("nlo://") -> runCatching {
+                val outbound = com.nightline.ng.engines.manager.SingleOutbound.decode(raw)
+                jsonHostPort("""{"outbounds":[$outbound]}""")
+            }.getOrNull()
             lower.startsWith("vmess://") -> UniversalConfigParser.vmessFields(raw)?.let { fields ->
                 val host = fields["add"].orEmpty()
                 val port = fields["port"]?.toIntOrNull() ?: return@let null
@@ -557,7 +628,7 @@ object NodeAnalyzer {
             else -> runCatching {
                 val uri = URI(raw)
                 val host = uri.host
-                if (host.isNullOrBlank()) null else host to (if (uri.port > 0) uri.port else 443)
+                if (host.isNullOrBlank()) null else host to (if (uri.port > 0) uri.port else if (uri.scheme=="ssh") 22 else 443)
             }.getOrNull()
         }
     }

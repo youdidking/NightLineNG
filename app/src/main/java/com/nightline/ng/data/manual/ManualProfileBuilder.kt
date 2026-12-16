@@ -26,6 +26,8 @@ enum class ManualProtocol(val label: String, val defaultPort: Int) {
     TROJAN("Trojan", 443),
     SHADOWSOCKS("Shadowsocks", 8388),
     SOCKS("SOCKS5", 1080),
+    SOCKS4("SOCKS4", 1080),
+    SOCKS4A("SOCKS4a", 1080),
     HTTP("HTTP", 8080),
     HTTPS_PROXY("HTTPS", 443),
     HYSTERIA("Hysteria 1", 443),
@@ -115,6 +117,7 @@ object ManualProfileBuilder {
             ManualProtocol.TROJAN -> trojan(name, host, port, fields)
             ManualProtocol.SHADOWSOCKS -> shadowsocks(name, host, port, fields)
             ManualProtocol.SOCKS -> plainProxy("socks5", name, host, port, fields)
+            ManualProtocol.SOCKS4, ManualProtocol.SOCKS4A -> plainProxy(protocol.name.lowercase(), name, host, port, fields.copy(password = ""))
             ManualProtocol.HTTPS_PROXY -> plainProxy("https-proxy", name, host, port, fields)
             ManualProtocol.HTTP -> plainProxy("http", name, host, port, fields)
             ManualProtocol.HYSTERIA -> {

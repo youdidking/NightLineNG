@@ -119,3 +119,10 @@ if __name__ == '__main__':
                 raise ValueError('Invalid rules filename')
             rule = verified(url, digest, cache)
             shutil.copyfile(rule, target / name)
+        if not args.psiphon_only:
+            binaries = json.loads((ROOT / 'tools/usque.json').read_text())
+            for arch, abi in [('arm64','arm64-v8a'), ('armv7','armeabi-v7a')]:
+                url, digest = binaries[arch]
+                with ZipFile(verified(url, digest, cache)) as z:
+                    extract(z, 'usque', MAIN/'jniLibs'/abi/'libusque.so')
+                    extract(z, 'LICENSE.md', LICENSES/'usque-LICENSE.txt')

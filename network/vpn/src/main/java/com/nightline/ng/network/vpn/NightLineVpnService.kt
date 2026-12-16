@@ -373,7 +373,7 @@ abstract class NightLineVpnService : VpnService() {
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
-        val tcpOnly = profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
+        val tcpOnly = profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
         val useTun2Socks = options.tunBridge == "TUN2SOCKS"
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
@@ -737,7 +737,10 @@ abstract class NightLineVpnService : VpnService() {
             builder.setSession(profileName)
                 .setMtu(mtu)
                 .addAddress(TUN_IPV4, 30)
-                .addRoute("0.0.0.0", 0)
+            if(options.dnsOnly) {
+                builder.addRoute("192.0.2.53",32)
+                builder.allowFamily(android.system.OsConstants.AF_INET6)
+            } else builder.addRoute("0.0.0.0", 0)
             if (withIpv6) {
                 builder.addAddress(TUN_IPV6, 126)
                 builder.addRoute("::", 0)
@@ -1066,6 +1069,13 @@ abstract class NightLineVpnService : VpnService() {
             val startTx = prevTx
             var sampleAt = SystemClock.elapsedRealtime()
             var lastStatus: String? = null
+            var smoothDown=0L
+            var smoothUp=0L
+            fun smooth(prev:Long,next:Long):Long = when {
+                prev==0L -> next
+                next==0L -> if(prev<1024L) 0L else prev/2L
+                else -> (prev*3L+next*2L)/5L
+            }
 
             // Keep history and the same time base while the watchdog rebuilds
             // the SOCKS core. Cleanup cancels this job on stop or failure.
@@ -1101,8 +1111,10 @@ abstract class NightLineVpnService : VpnService() {
                             }
                         }
                     }
-                    _downlinkHistory.value = (_downlinkHistory.value.drop(1) + dl)
-                    _uplinkHistory.value = (_uplinkHistory.value.drop(1) + ul)
+                    smoothDown=smooth(smoothDown,dl)
+                    smoothUp=smooth(smoothUp,ul)
+                    _downlinkHistory.value = (_downlinkHistory.value.drop(1) + smoothDown)
+                    _uplinkHistory.value = (_uplinkHistory.value.drop(1) + smoothUp)
                     val label = if (mode == MODE_PROXY_ONLY) "Proxy only" else "VPN"
                     val status = if (_serviceState.value == ConnectionState.CONNECTED) {
                         "$label · $profileName · ↓${dl / 1024}KB/s ↑${ul / 1024}KB/s"

@@ -20,7 +20,56 @@ permissions:
   contents: read
 
 jobs:
+  concord:
+    name: Concord · ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android, clang: aarch64-linux-android }
+          - { abi: armeabi-v7a, target: armv7-linux-androideabi, clang: armv7a-linux-androideabi }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: concord-net/concord
+          ref: 62ba5f98e7de41dc517dc0166fa4b15f241a26c4
+          persist-credentials: false
+      - uses: ./.github/actions/go
+      - uses: ./.github/actions/android-ndk
+        with:
+          target: ${{ matrix.target }}
+          clang: ${{ matrix.clang }}
+          abi: ${{ matrix.abi }}
+      - uses: ./.github/actions/ca-bundle
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: nightline-${{ matrix.target }}
+      - name: Build standalone Concord for Android
+        env:
+          CFLAGS: -DNDEBUG
+          CXXFLAGS: -DNDEBUG
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '8'
+          TARGET: ${{ matrix.target }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          rustup target add "$TARGET"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --locked --release --target "$TARGET" -p concord-desktop --bin concord
+          mkdir -p "stage/$ABI"
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "stage/$ABI/libconcord.so" "target/$TARGET/release/concord"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: concord-${{ matrix.abi }}
+          path: stage/
+          if-no-files-found: error
+          retention-days: 1
+
   preview:
+    needs: concord
     name: Manual preview · ARM64 and ARMv7
     if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'preview'
     runs-on: ubuntu-24.04
@@ -46,6 +95,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
           python3 tools/prepare_android.py
 
+      - name: Install standalone Concord
+        uses: actions/download-artifact@v4
+        with:
+          pattern: concord-*
+          merge-multiple: true
+          path: app/src/main/jniLibs
+      - name: Verify and stage PattNG assets
+        run: |
+          python3 tools/prepare_patt.py
+          for abi in arm64-v8a armeabi-v7a; do
+            for file in libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
+              test -s "app/src/main/jniLibs/$abi/$file"
+            done
+          done
       - name: Test and sign isolated preview APKs
         shell: bash
         run: |
@@ -97,6 +160,7 @@ jobs:
           retention-days: 14
 
   build:
+    needs: concord
     if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'native-rebuild'
     runs-on: ubuntu-latest
     permissions:
@@ -336,7 +400,7 @@ jobs:
           build_go_core "sing-box" "https://github.com/SagerNet/sing-box.git" "c56f922c48ebbc336ccc53acbc7ed8f1a71f24b3" "./cmd/sing-box" "libsingbox.so" "with_gvisor,with_quic,with_utls,with_wireguard,with_clash_api"
 
           # 3. usque (MASQUE)
-          build_go_core "usque" "https://github.com/Diniboy1123/usque.git" "6aa03fc97d12848dce34eedbd187fb1077b5d1ea" "." "libusque.so" ""
+          build_go_core "usque" "https://github.com/Diniboy1123/usque.git" "671805cc9fd54748ace416710c886d556fb33bd0" "." "libusque.so" ""
 
           ls -lh app/src/main/jniLibs/arm64-v8a/ app/src/main/jniLibs/armeabi-v7a/
 
@@ -680,6 +744,20 @@ jobs:
           ls -lh app/src/main/jniLibs/arm64-v8a/ app/src/main/jniLibs/armeabi-v7a/ \
             app/src/main/assets/licenses/
 
+      - name: Install standalone Concord
+        uses: actions/download-artifact@v4
+        with:
+          pattern: concord-*
+          merge-multiple: true
+          path: app/src/main/jniLibs
+      - name: Verify and stage PattNG assets
+        run: |
+          python3 tools/prepare_patt.py
+          for abi in arm64-v8a armeabi-v7a; do
+            for file in libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
+              test -s "app/src/main/jniLibs/$abi/$file"
+            done
+          done
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

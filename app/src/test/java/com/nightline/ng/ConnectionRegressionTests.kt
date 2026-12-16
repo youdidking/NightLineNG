@@ -114,7 +114,7 @@ class ConnectionRegressionTests {
         assertNull(flagImage("--"))
         assertNull(flagImage("ZZ"))
         val node = profile.copy(name = "🇳🇱 سرور آزمایشی 🇩🇪")
-        assertEquals("NL", profileBadge(node))
+        assertEquals("--", profileBadge(node))
         assertEquals("IR", profileBadge(node.copy(countryCode = "ir")))
         assertEquals("سرور آزمایشی", node.label)
         assertEquals("🇳🇱 سرور آزمایشی 🇩🇪", node.name)

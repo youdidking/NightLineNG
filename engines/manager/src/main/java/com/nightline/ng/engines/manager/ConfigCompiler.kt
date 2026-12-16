@@ -59,7 +59,10 @@ object ConfigCompiler {
         val raw = profile.rawConfig.trim()
         return when (engine) {
             EngineType.XRAY -> {
-                if (raw.startsWith("{")) {
+                if (raw.startsWith("nlx://")) {
+                    require(chainSocksPort == null) { "Group already manages its own hops" }
+                    XrayGroup.compile(raw, socksPort, hasGeoData, opts)
+                } else if (raw.startsWith("{")) {
                     require(chainSocksPort == null) {
                         "A chain cannot be added to a raw Xray JSON config, which is used exactly as supplied."
                     }
@@ -69,7 +72,10 @@ object ConfigCompiler {
                 }
             }
             EngineType.SINGBOX -> {
-                if (profile.wireGuard != null) {
+                if (opts.dnsOnly) {
+                    require(chainSocksPort==null && raw=="nightline:dns")
+                    compileDnsOnly(opts,socksPort)
+                } else if (profile.wireGuard != null) {
                     require(chainSocksPort == null) {
                         "A WireGuard endpoint cannot be chained here; endpoint detour is not in the sing-box schema we verified."
                     }
@@ -89,6 +95,8 @@ object ConfigCompiler {
                 }
                 validatedUsqueConfig(raw)
             }
+            EngineType.PATT -> error("Patt uses CLI arguments")
+            EngineType.CONCORD -> ClashConfig.render(raw,socksPort)
             EngineType.PSIPHON -> error("Psiphon uses its own Android library.")
             EngineType.AMNEZIAWG -> throw IllegalArgumentException(
                 "AmneziaWG takes UAPI settings and the TUN fd directly (AmneziaWgUapi); there is no SOCKS core config."
@@ -372,6 +380,14 @@ object ConfigCompiler {
         val lower = uriStr.lowercase()
         val chained = chainSocksPort != null
         val outboundJson = when {
+            lower.startsWith("masque://") -> {
+                require(!chained) { "MASQUE cannot be used as a chained exit." }
+                MasqueLink.build(uriStr,opts.enableIpv6)
+            }
+            uriStr.startsWith("nlo://") -> {
+                require(!chained)
+                SingleOutbound.render(uriStr,EngineType.XRAY)
+            }
             lower.startsWith("vless://") -> buildXrayVlessFlat(uriStr, opts, chained)
             lower.startsWith("trojan://") -> buildXrayTrojan(uriStr, opts, chained)
             lower.startsWith("vmess://") -> buildXrayVmess(uriStr, opts, chained)
@@ -397,6 +413,7 @@ object ConfigCompiler {
                 """{"type":"field","outboundTag":"dns-out","inboundTag":["socks-in"],"port":"53"}"""
             )
         }
+        if (opts.blockQuic) rules.add("""{"type":"field","network":"udp","port":"443","outboundTag":"block"}""")
         rules += xrayRules("block", parseRules(opts.customBlock))
         rules += xrayRules("proxy", parseRules(opts.customProxy))
         rules += xrayRules("direct", parseRules(opts.customDirect))
@@ -460,8 +477,10 @@ object ConfigCompiler {
             )
         }
         servers.add(q(remote))
+        opts.fallbackDoh.trim().takeIf { it.startsWith("https://") && it!=remote &&
+            runCatching { URI(it).host!=null }.getOrDefault(false) }?.let { servers.add(q(it)) }
         val strategy = if (opts.enableIpv6) "UseIP" else "UseIPv4"
-        return """"dns":{"tag":"dns","servers":[${servers.joinToString(",")}],"queryStrategy":"$strategy","disableFallbackIfMatch":true}"""
+        return """"dns":{"tag":"dns","servers":[${servers.joinToString(",")}],"queryStrategy":"$strategy","disableFallbackIfMatch":true,"disableCache":${opts.disableDnsCache}}"""
     }
 
     private fun xrayRules(tag: String, entries: RuleEntries): List<String> {
@@ -955,7 +974,7 @@ object ConfigCompiler {
             opts.preferIpv6 -> "prefer_ipv6"
             else -> "prefer_ipv4"
         }
-        return """{"servers":[${servers.joinToString(",")}]$rules,"final":"remote-dns","strategy":"$strategy"}"""
+        return """{"servers":[${servers.joinToString(",")}]$rules,"final":"remote-dns","strategy":"$strategy","disable_cache":${opts.disableDnsCache}}"""
     }
 
     /**
@@ -976,6 +995,7 @@ object ConfigCompiler {
             rules.add("""{"protocol":"dns","action":"hijack-dns"}""")
             rules.add("""{"port":53,"action":"hijack-dns"}""")
         }
+        if (opts.blockQuic) rules.add("""{"network":"udp","port":443,"action":"reject"}""")
         rules += singBoxRules("block", parseRules(opts.customBlock))
         rules += singBoxRules(proxyTag, parseRules(opts.customProxy))
         rules += singBoxRules("direct", parseRules(opts.customDirect))
@@ -1031,6 +1051,24 @@ object ConfigCompiler {
         val ruleSetField = if (ruleSets.isEmpty()) "" else
             ""","rule_set":[${ruleSets.joinToString(",")}]"""
         return """{"rules":[${rules.joinToString(",")}]$ruleSetField,"final":${q(proxyTag)},"default_domain_resolver":"bootstrap-dns"}"""
+    }
+
+    private fun compileDnsOnly(opts:RuntimeOptions,port:Int):String {
+        val url=URI(opts.dnsUrl)
+        val host=requireNotNull(url.host).removeSurrounding("[","]")
+        require(url.scheme=="https" && url.userInfo==null && url.rawQuery==null && url.rawFragment==null &&
+            (url.port==-1 || url.port in 1..65535)) { "Use a standard HTTPS DNS endpoint" }
+        val resolver=if(':' in host || host.all { it.isDigit() || it=='.' }) "" else ",\"domain_resolver\":\"bootstrap\""
+        val path=url.rawPath?.takeIf { it.isNotBlank() } ?: "/dns-query"
+        return """{
+          "log":{"level":"warn"},
+          "dns":{"servers":[{"type":"local","tag":"bootstrap"},
+             {"type":"https","tag":"secure","server":${q(host)},"server_port":${if(url.port==-1) 443 else url.port},
+              "path":${q(path)}$resolver}],"final":"secure","disable_cache":${opts.disableDnsCache}},
+          "inbounds":[${singBoxInbound(port)}],
+          "outbounds":[{"type":"direct","tag":"direct"}],
+          "route":{"rules":[{"port":53,"action":"hijack-dns"},{"inbound":["mixed-in"],"action":"reject"}],"final":"direct"}
+        }"""
     }
 
     private fun singBoxInbound(socksPort: Int): String =
@@ -1092,7 +1130,10 @@ object ConfigCompiler {
         chainSocksPort: Int? = null
     ): String {
         val lower = uriStr.lowercase()
-        val outbound = if (lower.startsWith("ss://")) {
+        val outbound = if (uriStr.startsWith("nlo://")) {
+            require(chainSocksPort==null)
+            SingleOutbound.render(uriStr,EngineType.SINGBOX)
+        } else if (lower.startsWith("ss://")) {
             val ss = parseShadowsocks(uriStr)
             """{"type":"shadowsocks","tag":"proxy","server":${q(ss.host)},"server_port":${ss.port},"method":${q(ss.method)},"password":${q(ss.password)}}"""
         } else if (lower.startsWith("vmess://")) {
@@ -1132,6 +1173,14 @@ object ConfigCompiler {
                         if (obfs == null) "" else
                             """"obfs":{"type":${q(obfs)},"password":${q(query["obfs-password"] ?: "")}}""",
                         """"tls":${singBoxTls(query, sni, opts)}"""
+                    )}}"""
+                }
+                lower.startsWith("socks4://") || lower.startsWith("socks4a://") -> {
+                    require(uri.port in 1..65535 && ':' !in userInfo && '\u0000' !in userInfo)
+                    """{${fields(
+                        """"type":"socks","tag":"proxy","version":${q(uri.scheme.lowercase().removePrefix("socks"))}""",
+                        """"server":${q(host)},"server_port":$port,"network":"tcp"""",
+                        if (userInfo.isBlank()) "" else """"username":${q(userInfo)}"""
                     )}}"""
                 }
                 lower.startsWith("https-proxy://") -> """{${fields(

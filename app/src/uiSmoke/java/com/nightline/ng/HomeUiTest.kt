@@ -8,7 +8,7 @@ import com.nightline.ng.core.design.theme.AppThemeStyle
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.activity.compose.setContent
-import com.nightline.ng.ui.screens.EngineSettings
+import com.nightline.ng.ui.screens.*
 import com.nightline.ng.data.model.AppSettings
 import com.nightline.ng.core.design.theme.NightLineTheme
 import android.graphics.Bitmap
@@ -48,6 +48,37 @@ class HomeUiTest {
                 showing.value = true
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150))
                 showing.value = false
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
+            }
+            assertTrue(!activity.isFinishing)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun connectionToolPages() {
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val root = activity.window.decorView
+            val page = androidx.compose.runtime.mutableIntStateOf(0)
+            val store = NightLineStore(activity)
+            activity.setContent {
+                NightLineTheme {
+                    when (page.intValue) {
+                        0 -> GroupBuilder(store,true)
+                        1 -> PlatformVpn(false,ConnectionState.DISCONNECTED)
+                        2 -> DeviceHealth(true)
+                        3 -> ImportRules(store,false)
+                        else -> DavBackup(store,true,true) {}
+                    }
+                }
+            }
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+            root.measure(exact(1080),exact(1920))
+            root.layout(0,0,1080,1920)
+            repeat(5) {
+                page.intValue=it
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150))
+
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
             }
             assertTrue(!activity.isFinishing)

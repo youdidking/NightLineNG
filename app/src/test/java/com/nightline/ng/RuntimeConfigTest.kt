@@ -59,6 +59,9 @@ class RuntimeConfigTest {
         val links = listOf(
             "vless://$id@example.org:443?security=tls&type=ws&path=%2F",
             "trojan://test@example.org:443?security=tls",
+            "masque://127.0.0.1:8443?alpn=h3&sni=example.org&dns=1.1.1.1",
+            "socks4://user@127.0.0.1:9001",
+            "socks4a://user@127.0.0.1:9002",
             "socks5://test:pass@127.0.0.1:8999",
             "http://test:pass@127.0.0.1:8888",
             ManualProfileBuilder.build(ManualProtocol.VMESS,

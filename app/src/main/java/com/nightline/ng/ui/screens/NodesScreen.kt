@@ -4,7 +4,7 @@ import com.nightline.ng.engines.api.label
 import com.nightline.ng.engines.api.displayLabel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,8 +89,15 @@ fun NodesScreen(
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<String?>(null) }
+    var pinnedOnly by remember { mutableStateOf(false) }
+    var failedOnly by remember { mutableStateOf(false) }
+    var multi by remember { mutableStateOf(false) }
+    var batch by remember { mutableStateOf(emptySet<String>()) }
+    fun toggle(id:String) { batch=if(id in batch) batch-id else batch+id }
+    var copyIds by remember { mutableStateOf(emptySet<String>()) }
     var sortMode by remember { mutableStateOf("TEST") }
     var banner by remember { mutableStateOf<String?>(null) }
+    var testJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var importInput by remember { mutableStateOf("") }
@@ -153,15 +160,17 @@ fun NodesScreen(
         return
     }
 
-    val groups = remember(profiles) { profiles.map { it.group }.distinct().sorted() }
+    val counts = remember(profiles) { profiles.groupingBy { it.group }.eachCount() }
+    val groups = remember(counts) { counts.keys.sorted() }
     val activeGroup = group?.takeIf { it in groups }
-    val visible = remember(profiles, activeGroup, query, sortMode) {
+    val visible = remember(profiles, activeGroup, query, sortMode,pinnedOnly,failedOnly) {
         val q = query.trim().lowercase()
         val filtered = profiles.filter { profile ->
-            (activeGroup == null || profile.group == activeGroup) &&
+            (!pinnedOnly || profile.pinned) && (!failedOnly || profile.lastPingMs == -1) &&
+                (activeGroup == null || profile.group == activeGroup) &&
                 (q.isEmpty() || profile.name.lowercase().contains(q) ||
                     profile.group.lowercase().contains(q) ||
-                    profile.preferredEngine.displayName.lowercase().contains(q) ||
+                    nodeDescriptor(profile).lowercase().contains(q) ||
                     profileBadge(profile).lowercase().contains(q))
         }
         when (sortMode) {
@@ -175,19 +184,35 @@ fun NodesScreen(
         }
     }
 
+    val targetsInView=if(multi) visible.filter { it.id in batch } else visible
+    if(copyIds.isNotEmpty()) {
+        var label by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(onDismissRequest={copyIds=emptySet()},
+            title={Text(L(isFa,"کپی در گروه","Copy to group")+" · "+copyIds.size)},
+            text={OutlinedTextField(value=label,onValueChange={label=it.take(60)},singleLine=true,
+                label={Text(L(isFa,"نام گروه محلی","Local group name"))})},
+            confirmButton={androidx.compose.material3.TextButton(enabled=label.isNotBlank(),onClick={
+                val count=store.copyToGroup(copyIds,label)
+                copyIds=emptySet()
+                banner=L(isFa,"تعداد کپی","Copied")+" · "+count
+            }) { Text(L(isFa,"کپی","Copy")) }})
+    }
+
     fun imported(count: Int) {
         banner = if (count > 0) L(isFa, "$count نود اضافه شد.", "Imported $count node(s).")
         else L(isFa, "کانفیگ معتبر تازه‌ای نبود.", "No new valid config.")
     }
 
-    fun tcpTest() {
+    fun tcpTest(source:List<ProfileConfig> = targetsInView) {
+        val targets=source.filter { !NodeAnalyzer.isUdpOnly(it) && it.chainProfileId==null && NodeAnalyzer.extractHostPort(it)!=null }
+        if(targets.isEmpty()) { banner=L(isFa,"مقصد مناسب TCP نیست","No TCP endpoints"); return }
         busy = true
         banner = L(isFa, "پینگ TCP…", "TCP ping…")
-        scope.launch {
+        testJob=scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val targets = visible.filterNot { NodeAnalyzer.isUdpOnly(it) }
-                    store.saveBatch(targets, NodeAnalyzer.measureTcpPings(targets, concurrency = 8))
+
+                    store.saveBatch(targets, NodeAnalyzer.measureTcpPings(targets, concurrency = testWorkers(context,Runtime.getRuntime().availableProcessors().coerceIn(2,8))), "TCP")
                 }
                 banner = null
             } catch (ex: Exception) {
@@ -197,35 +222,41 @@ fun NodesScreen(
         }
     }
 
-    fun realTest() {
-        val targets = visible.filter { !isUntestableRawJson(it) && it.chainProfileId == null }.take(REAL_BATCH_LIMIT)
-        if (targets.isEmpty()) {
+    fun realTest(source:List<ProfileConfig> = targetsInView) {
+        val queue = source.filter { !isUntestableRawJson(it) && it.chainProfileId == null }
+        if (queue.isEmpty()) {
             banner = L(isFa, "نود قابل تست نیست.", "No node here can be tested.")
             return
         }
         busy = true
-        banner = L(isFa, "تست واقعی ${targets.size} نود…", "Real delay, ${targets.size} node(s)…")
-        scope.launch {
+        banner = L(isFa, "تست واقعی ${queue.size} نود…", "Real delay, ${queue.size} node(s)…")
+        testJob=scope.launch {
             try {
-                val current = store.settings.value
-                val base = withContext(Dispatchers.IO) {
-                    findFreeTestPortBlock(targets.size, current.socksPort)
-                }
-                if (base == null) {
-                    banner = L(isFa, "پورت آزاد برای تست پیدا نشد.", "No free test ports found.")
-                } else {
-                    val options = current.toRuntimeOptions()
-                    val results = engineManager.testProfiles(
-                        profiles = targets,
-                        options = options,
-                        firstPort = base,
-                        concurrency = 3,
-                        probe = { _, port ->
-                            NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl)
-                        }
-                    )
-                    withContext(Dispatchers.IO) { store.saveBatch(targets, results) }
-                    banner = null
+                var completed=0
+                for(targets in queue.chunked(REAL_BATCH_LIMIT)) {
+                    banner="HTTP 204 · $completed / ${queue.size}"
+                    val current = store.settings.value
+                    val base = withContext(Dispatchers.IO) {
+                        findFreeTestPortBlock(targets.size, current.socksPort)
+                    }
+                    if (base == null) {
+                        banner = L(isFa, "پورت آزاد برای تست پیدا نشد.", "No free test ports found.")
+                        break
+                    } else {
+                        val options = current.toRuntimeOptions()
+                        val results = engineManager.testProfiles(
+                            profiles = targets,
+                            options = options,
+                            firstPort = base,
+                            concurrency = testWorkers(context,3),
+                            probe = { _, port ->
+                                NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl)
+                            }
+                        )
+                        withContext(Dispatchers.IO) { store.saveBatch(targets, results) }
+                        completed+=targets.size
+                        banner="HTTP 204 · $completed / ${queue.size}"
+                    }
                 }
             } catch (ex: Exception) {
                 if (ex is kotlinx.coroutines.CancellationException) throw ex
@@ -243,7 +274,7 @@ fun NodesScreen(
                 val outcome = runAutoSelect(
                     store = store,
                     engineManager = engineManager,
-                    profiles = profiles,
+                    profiles = targetsInView,
                     shouldCancel = { autoCancel.get() },
                     onProgress = { done, total ->
                         banner = L(isFa, "تست واقعی $done از $total…", "Real delay $done of $total…")
@@ -293,14 +324,20 @@ fun NodesScreen(
             OverflowMenu(
                 description = L(isFa, "ابزار نودها", "Node tools"),
                 entries = listOf(
-                    MenuEntry("TCP", enabled = !busy && visible.isNotEmpty()) { tcpTest() },
+                    MenuEntry(L(isFa,"انتخاب چندتایی","Multi-select"),checked=multi) { batch=emptySet(); multi=!multi },
+                    MenuEntry(L(isFa,"فقط پین‌شده","Pinned only"),checked=pinnedOnly) { pinnedOnly=!pinnedOnly },
+                    MenuEntry(L(isFa,"آخرین تست ناموفق","Last test failed"),checked=failedOnly) { failedOnly=!failedOnly },
+                    MenuEntry(L(isFa,"کپی نتایج در گروه","Copy results to group"),enabled=targetsInView.isNotEmpty()) {
+                        copyIds=targetsInView.map { it.id }.toSet()
+                    },
+                    MenuEntry("TCP", enabled = !busy && targetsInView.isNotEmpty()) { tcpTest() },
                     MenuEntry(
                         L(isFa, "تست واقعی", "Real delay"),
-                        enabled = !busy && visible.isNotEmpty()
+                        enabled = !busy && targetsInView.isNotEmpty()
                     ) { realTest() },
                     MenuEntry(
                         L(isFa, "انتخاب خودکار", "Auto-select"),
-                        enabled = !busy && profiles.isNotEmpty()
+                        enabled = !busy && targetsInView.isNotEmpty()
                     ) { autoSelect() },
                     null,
                     MenuEntry(
@@ -336,25 +373,32 @@ fun NodesScreen(
         )
 
         if (groups.size > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(NL.space8)
             ) {
-                FilterChip(
+                item { FilterChip(
                     selected = activeGroup == null,
                     onClick = { group = null },
-                    label = { Text(L(isFa, "همه", "All")) }
-                )
-                groups.forEach { name ->
+                    label = { Text(L(isFa, "همه", "All")+" · "+profiles.size) }
+                ) }
+                items(groups,key={it}) { name ->
                     FilterChip(
                         selected = activeGroup == name,
                         onClick = { group = name },
-                        label = { Text(name.displayLabel(), maxLines = 1, softWrap = false) }
+                        label = { Text(name.displayLabel()+" · "+counts[name], maxLines = 1, softWrap = false) }
                     )
                 }
             }
         }
 
+        if(pinnedOnly || failedOnly) TextButton(onClick={pinnedOnly=false;failedOnly=false}) {
+            Text(L(isFa,"پاک کردن فیلتر","Clear filters")+" · "+visible.size)
+        }
+        if(multi) Row {
+            TextButton(onClick={batch=visible.map { it.id }.toSet()}) { Text(L(isFa,"انتخاب همه","Select all")+" · "+targetsInView.size) }
+            TextButton(onClick={multi=false; batch=emptySet()}) { Text(L(isFa,"پایان","Done")) }
+        }
         if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         if (banner != null) {
             Row(
@@ -370,6 +414,8 @@ fun NodesScreen(
                     TextButton(onClick = { autoCancel.set(true) }) {
                         Text(L(isFa, "لغو", "Cancel"))
                     }
+                } else if(busy && testJob?.isActive==true) {
+                    TextButton(onClick={testJob?.cancel();banner=null}) { Text(L(isFa,"لغو","Cancel")) }
                 } else if (!busy) {
                     IconButton(onClick = { banner = null }) {
                         Icon(
@@ -416,12 +462,13 @@ fun NodesScreen(
                 items(visible, key = { it.id }) { profile ->
                     val selected = profile.id == selectedProfileId
                     val chainError = store.chainError(profile.id)
-                    NLCard(onClick = { store.selectProfile(profile.id) }) {
+                    NLCard(onClick = { if(multi) toggle(profile.id) else store.selectProfile(profile.id) }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CountryBadge(profileBadge(profile))
+                            if(multi) androidx.compose.material3.Checkbox(profile.id in batch,{ toggle(profile.id) })
+                            else CountryBadge(profileBadge(profile))
                             Column(modifier = Modifier.weight(1f).padding(end = NL.space8)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -442,7 +489,7 @@ fun NodesScreen(
                                     }
                                 }
                                 Text(
-                                    "${profile.preferredEngine.displayName} · ${profile.group.displayLabel()}",
+                                    "${remember(profile.rawConfig,profile.aether) { nodeDescriptor(profile) }} · ${profile.group.displayLabel()}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -462,7 +509,10 @@ fun NodesScreen(
                                     )
                                 }
                             }
-                            PingChip(ms = profile.lastPingMs)
+                            Column {
+                                PingChip(ms = profile.lastPingMs)
+                                profile.lastTestType?.let { Text(it,style=MaterialTheme.typography.labelSmall) }
+                            }
                             if (selected) {
                                 Icon(
                                     Icons.Rounded.CheckCircle,
@@ -474,6 +524,9 @@ fun NodesScreen(
                             OverflowMenu(
                                 description = profile.label,
                                 entries = listOf(
+                                    MenuEntry("TCP",enabled=!busy && !NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null) { tcpTest(listOf(profile)) },
+                                    MenuEntry("HTTP 204",enabled=!busy && !isUntestableRawJson(profile) && profile.chainProfileId==null) { realTest(listOf(profile)) },
+                                    MenuEntry(L(isFa,"کپی در گروه","Copy to group")) { copyIds=setOf(profile.id) },
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")
                                         else L(isFa, "پین", "Pin")
@@ -533,7 +586,11 @@ fun NodesScreen(
 
     val pending = pendingImport
     if (pending != null) {
-        val parsed = remember(pending) { UniversalConfigParser.parsePayload(pending) }
+        var preview by remember(pending) { mutableStateOf<List<ProfileConfig>?>(null) }
+        androidx.compose.runtime.LaunchedEffect(pending) {
+            preview=withContext(Dispatchers.Default) { UniversalConfigParser.parsePayload(pending) }
+        }
+        val parsed=preview.orEmpty()
         AlertDialog(
             onDismissRequest = { pendingImport = null },
             title = { Text(L(isFa, "افزودن نود", "Add nodes")) },
@@ -542,7 +599,7 @@ fun NodesScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(NL.space4)
                 ) {
-                    if (parsed.isEmpty()) {
+                    if (preview==null) LinearProgressIndicator() else if (parsed.isEmpty()) {
                         Text(
                             L(isFa, "کانفیگ معتبری نیست.", "No valid config."),
                             style = MaterialTheme.typography.bodyMedium
@@ -554,7 +611,7 @@ fun NodesScreen(
                         )
                         parsed.take(10).forEach { profile ->
                             Text(
-                                "${profile.label} · ${profile.preferredEngine.displayName}",
+                                "${profile.label} · ${nodeDescriptor(profile)}",
                                 style = MonoSmallStyle,
                                 maxLines = 1,
                                 softWrap = false,
@@ -568,7 +625,7 @@ fun NodesScreen(
                 TextButton(
                     enabled = parsed.isNotEmpty(),
                     onClick = {
-                        imported(store.importRawText(pending))
+                        scope.launch { imported(withContext(Dispatchers.IO) { store.importRawText(pending) }) }
                         pendingImport = null
                     }
                 ) { Text(L(isFa, "افزودن", "Add")) }

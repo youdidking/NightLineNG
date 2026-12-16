@@ -73,11 +73,11 @@ internal suspend fun runAutoSelect(
             firstPort = base,
             concurrency = 3,
             probe = { _, port -> NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl) },
-            onResult = { profile, ms ->
-                store.recordTestResult(profile.id, ms)
+            onResult = { _, _ ->
                 onProgress(done.incrementAndGet(), candidates.size)
             }
         )
+        withContext(Dispatchers.IO) { store.saveBatch(chunk,chunkResults) }
         results.putAll(chunkResults)
     }
     if (shouldCancel()) {
@@ -91,7 +91,7 @@ internal suspend fun runAutoSelect(
 
     // A profile deleted while the sweep ran cannot be selected.
     val stillThere = candidates.filter { candidate ->
-        store.profiles.value.any { it.id == candidate.id }
+        store.profiles.value.any { it.id == candidate.id && it.rawConfig==candidate.rawConfig && it.chainProfileId==null }
     }
     val winner = AutoSelectPolicy.winner(stillThere, results)
         ?: return AutoSelectOutcome(

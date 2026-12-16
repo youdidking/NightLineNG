@@ -112,6 +112,7 @@ internal fun HomeScreen(
     onOpenNodes: () -> Unit
 ) {
     val isFa = settings.isPersian
+    val dnsOnly=activeProfile?.rawConfig=="nightline:dns"
     val scope = rememberCoroutineScope()
     val smartState by smartCoordinator.state.collectAsStateWithLifecycle()
     var realDelayMs by remember { mutableStateOf<Int?>(null) }
@@ -160,7 +161,7 @@ internal fun HomeScreen(
                     val measured = engineManager.testProfile(profile, options, port) { testPort ->
                         NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl)
                     }
-                    store.recordTestResult(profile.id, measured)
+                    store.saveBatch(listOf(profile),mapOf(profile.id to measured))
                     measured
                 }
             }
@@ -237,7 +238,7 @@ internal fun HomeScreen(
             )
             if (active) {
                 Spacer(Modifier.height(NL.space8))
-                val mode = if (shownMode == "PROXY_ONLY") "127.0.0.1:$sessionPort" else "VPN"
+                val mode = if(dnsOnly) "DNS · DoH" else if (shownMode == "PROXY_ONLY") "127.0.0.1:$sessionPort" else "VPN"
                 val elapsed = if (connectedSince != null) {
                     val sec = ((nowElapsed - connectedSince) / 1000L).coerceAtLeast(0L)
                     String.format(java.util.Locale.US, "  ·  %02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
@@ -264,7 +265,7 @@ internal fun HomeScreen(
             }
         }
 
-        if (connected && connectedSince != null && activeProfile != null) {
+        if (!dnsOnly && connected && connectedSince != null && activeProfile != null) {
             val recovery by NightLineVpnService.recoveryCount.collectAsStateWithLifecycle()
             androidx.compose.runtime.key(connectedSince, activeProfile.id, sessionPort, recovery) {
                 ExitInfo(store, settings, sessionPort, activeProfile.kind == ProfileKind.AMNEZIAWG)
@@ -300,7 +301,7 @@ internal fun HomeScreen(
                         val hop = activeProfile.chainProfileId
                             ?.let { id -> allProfiles.find { it.id == id }?.label }
                         Text(
-                            text = "${activeProfile.preferredEngine.displayName} · ${activeProfile.group.displayLabel()}" +
+                            text = "${nodeDescriptor(activeProfile)} · ${activeProfile.group.displayLabel()}" +
                                 (hop?.let { " · ${L(isFa, "زنجیره", "chain")}: $it" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -327,6 +328,15 @@ internal fun HomeScreen(
                             modifier = Modifier.heightIn(min = NL.touch)
                         ) { Text(label) }
                     }
+            }
+        }
+        if(!active || dnsOnly) {
+            NLCard(title=L(isFa,"فقط DNS","DNS only")) {
+                Text(L(isFa,"فقط DNS سیستم از DoH می‌گذرد. ترافیک عادی مستقیم است و IP عوض نمی‌شود.",
+                    "Only system DNS uses DoH. Other traffic stays direct and your IP stays visible."))
+                if(!active) OutlinedButton(onClick={onConnectProfile(com.nightline.ng.SessionLauncher.dnsSession,false)}) {
+                    Text(L(isFa,"شروع فقط DNS","Start DNS only"))
+                }
             }
         }
         if (!active && allProfiles.isEmpty()) {
@@ -373,7 +383,8 @@ internal fun HomeScreen(
             }
         }
 
-        if (connected && activeProfile != null && activeProfile.kind != ProfileKind.AMNEZIAWG) {
+        if(connected && shownMode=="PROXY_ONLY" && activeProfile?.kind!=ProfileKind.AMNEZIAWG) TelegramProxy(isFa,sessionPort)
+        if (!dnsOnly && connected && activeProfile != null && activeProfile.kind != ProfileKind.AMNEZIAWG) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 OutlinedButton(
                     enabled = !delayBusy,
@@ -388,7 +399,7 @@ internal fun HomeScreen(
                                     NightLineVpnService.serviceState.value != ConnectionState.CONNECTED) return@launch
                                 val measured = samples.warmMs.takeIf { it > 0 } ?: samples.coldMs
                                 realDelayMs = measured
-                                withContext(Dispatchers.IO) { store.recordTestResult(activeProfile.id, measured) }
+                                withContext(Dispatchers.IO) { store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured)) }
                             } finally { delayBusy = false }
                         }
                     },

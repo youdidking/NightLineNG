@@ -27,10 +27,12 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     var once by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var trace by remember { mutableStateOf(false) }
+    val app=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var localCode by remember(port,refresh,trace,once,settings.onlineCountryLookup) { mutableStateOf<String?>(null) }
     val enabled = settings.onlineCountryLookup || once
-    var location by remember(enabled, refresh, trace) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
-    var loading by remember(enabled, refresh, trace) { mutableStateOf(enabled) }
-    LaunchedEffect(enabled, refresh, trace) {
+    var location by remember(port, enabled, refresh, trace) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
+    var loading by remember(port, enabled, refresh, trace) { mutableStateOf(enabled) }
+    LaunchedEffect(port, enabled, refresh, trace) {
         if (enabled) {
             location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
@@ -38,6 +40,11 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) { null }
+            }
+            localCode=location?.let { exit ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.nightline.ng.data.network.OfflineCountry.compareExit(app,exit)
+                }
             }
             loading = false
         }
@@ -70,6 +77,10 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
             }
         }
         if (enabled) {
+            if (!loading && current!=null && localCode!=null && localCode!=current.countryCode) {
+                Text(L(fa,"اختلاف در مکان IP خروجی","Exit IP location differs")+" · DB-IP $localCode / "+
+                    (if(trace) "Cloudflare" else "ipwho.is")+" ${current.countryCode}",style=MaterialTheme.typography.bodySmall)
+            }
             if (!loading) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (trace) "Cloudflare" else "ipwho.is",

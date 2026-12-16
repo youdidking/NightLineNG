@@ -111,6 +111,11 @@ data class AppSettings(
     val muxXudpMaxInnerConns: Int = 16,
     val muxXudpProxyUdp443: String = "reject",
     val enableUdp: Boolean = true,
+    val blockQuic: Boolean = false,
+    val disableDnsCache: Boolean = false,
+    val fallbackDoh:String="",
+    val masqueRequirePq: Boolean = false,
+    val masqueAlwaysReconnect: Boolean = false,
     val tcpFastOpen: Boolean = false
 ) {
     /**
@@ -163,6 +168,11 @@ data class AppSettings(
         muxXudpProxyUdp443 = muxXudpProxyUdp443.trim().lowercase()
             .takeIf { it in setOf("reject", "allow", "skip") } ?: "reject",
         enableUdp = enableUdp,
+        blockQuic = blockQuic,
+        disableDnsCache = disableDnsCache,
+        fallbackDoh = fallbackDoh.trim(),
+        masqueRequirePq = masqueRequirePq,
+        masqueAlwaysReconnect = masqueAlwaysReconnect,
         tcpFastOpen = tcpFastOpen
     )
 }
