@@ -77,10 +77,9 @@ data class AppSettings(
     val autoFallback: Boolean = false,
     val smartAutoCheck: Boolean = false,
     val onlineCountryLookup: Boolean = false,
-    // No MASQUE generator defaults: Aether owns the only automatic WARP
-    // identity flow, and an imported usque account carries its own metadata.
-    // Older settings JSON may still contain those keys; the store ignores
-    // unknown keys.
+    val masqueTransport: String = "H3",
+    val masqueSni: String = "",
+    val masqueConnectPort: Int = 443,
     /** Panel URL the user explicitly saved after an install; never a password or token. */
     val panelUrl: String = "",
     /** Start the selected profile after BOOT_COMPLETED (consent still required). */
@@ -111,13 +110,7 @@ data class AppSettings(
     val muxXudpMaxInnerConns: Int = 16,
     val muxXudpProxyUdp443: String = "reject",
     val enableUdp: Boolean = true,
-    val tcpFastOpen: Boolean = false,
-    val blockUdp443: Boolean = false,
-    val secondaryDnsUrl: String = "",
-    val dnsDisableCache: Boolean = false,
-    val xrayHandshakeSeconds: Int = 0,
-    val xrayConnIdleSeconds: Int = 0,
-    val httpHeaderUserAgent: String = ""
+    val tcpFastOpen: Boolean = false
 ) {
     /**
      * Engine-facing options for one session. [chainProfileId] comes from the
@@ -168,13 +161,7 @@ data class AppSettings(
         muxXudpProxyUdp443 = muxXudpProxyUdp443.trim().lowercase()
             .takeIf { it in setOf("reject", "allow", "skip") } ?: "reject",
         enableUdp = enableUdp,
-        tcpFastOpen = tcpFastOpen,
-        blockUdp443 = blockUdp443,
-        secondaryDnsUrl = secondaryDnsUrl.trim().take(300),
-        dnsDisableCache = dnsDisableCache,
-        xrayHandshakeSeconds = xrayHandshakeSeconds.takeIf { it in 1..300 } ?: 0,
-        xrayConnIdleSeconds = xrayConnIdleSeconds.takeIf { it in 1..3600 } ?: 0,
-        httpHeaderUserAgent = httpHeaderUserAgent.trim().filterNot { it.isISOControl() }.take(300)
+        tcpFastOpen = tcpFastOpen
     )
 }
 

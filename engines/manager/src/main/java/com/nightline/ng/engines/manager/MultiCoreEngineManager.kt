@@ -2,6 +2,7 @@ package com.nightline.ng.engines.manager
 
 import android.content.Context
 import com.nightline.ng.engines.api.EngineType
+import com.nightline.ng.engines.api.label
 import com.nightline.ng.engines.api.LogBus
 import com.nightline.ng.engines.api.ProfileKind
 import com.nightline.ng.engines.api.ProfileConfig
@@ -22,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * A chain is real and narrow. The chain profile runs first, as its own core on
  * its own loopback SOCKS port, and the main Xray outbound dials its server
- * through that port (Xray `streamSettings.sockopt.dialerProxy`, sing-box `detour`). So the chain
+ * through that port (Xray `streamSettings.sockopt.dialerProxy`, sing-box `detour`, Psiphon `UpstreamProxyURL`). So the chain
  * profile is the first hop and the main profile is the exit. Anything that
  * cannot be built that way — a MASQUE or WireGuard main profile, a raw JSON
  * main config that must not be rewritten, a raw JSON chain config whose
@@ -33,20 +34,15 @@ class MultiCoreEngineManager(context: Context) {
 
     private val appContext: Context = context.applicationContext
 
-    // Only the child-process cores. AmneziaWG is a TUN-fd JNI library owned
-    // by the VpnService and may never be handed to ProcessEngineAdapter.
-    // There is no in-process SOCKS core: docs/research-psiphon.md found no
-    // public, authorised path to that network without a user config or
-    // other people's embedded data, so the official page/core was removed, not stubbed.
-    private val adapters: Map<EngineType, ProcessEngineAdapter> =
+    private val psiphon = PsiphonEngineAdapter(appContext)
+    private val adapters: Map<EngineType, VpnEngine> =
         listOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.MASQUE, EngineType.TOR, EngineType.AETHER)
-            .associateWith { type -> ProcessEngineAdapter(appContext, type) }
+            .associateWith { type -> ProcessEngineAdapter(appContext, type) } + (EngineType.PSIPHON to psiphon)
 
-    /** SOCKS engines this manager can run. AmneziaWG is not one (no SOCKS). */
     val engines: Map<EngineType, VpnEngine> = adapters
 
-    private var activeEngine: ProcessEngineAdapter? = null
-    private var chainEngine: ProcessEngineAdapter? = null
+    @Volatile private var activeEngine: VpnEngine? = null
+    @Volatile private var chainEngine: ProcessEngineAdapter? = null
 
     /**
      * Never throws but cancellation, and a failure leaves no half-started
@@ -59,7 +55,9 @@ class MultiCoreEngineManager(context: Context) {
         socksPort: Int = options.socksPort,
         chainProfile: ProfileConfig? = null
     ): Result<EngineType> = runCatching {
-        startSessionInternal(profile, options, socksPort, chainProfile)
+        startSessionInternal(profile, options, socksPort, chainProfile).also {
+            if (it.isFailure) stopSession()
+        }
     }.getOrElse { err ->
         if (err is CancellationException) {
             // The caller was stopped or superseded mid-start; whatever this
@@ -88,6 +86,8 @@ class MultiCoreEngineManager(context: Context) {
                 "AmneziaWG consumes the TUN fd in the VPN service; it has no SOCKS session here."
             ))
         }
+        if (profile.chainProfileId != null && chainProfile?.id != profile.chainProfileId)
+            return Result.failure(IllegalStateException("Requested chain hop is missing."))
         var chainPort: Int? = null
         if (chainProfile != null) {
             val problem = chainProblem(profile, chainProfile)
@@ -108,6 +108,7 @@ class MultiCoreEngineManager(context: Context) {
                 socksPort = hopPort,
                 chainProfileId = ""
             )
+            chainEngine = hop
             val hopStart = hop.start(chainProfile, hopOptions, hopPort)
             if (hopStart.isFailure) {
                 return Result.failure(
@@ -119,25 +120,33 @@ class MultiCoreEngineManager(context: Context) {
             if (!hop.verifyLocalListener(hopPort)) {
                 hop.stop()
                 val err = IllegalStateException(
-                    "Chain hop ${chainProfile.name} did not open its local SOCKS port."
+                    "Chain hop ${chainProfile.label} did not open its local SOCKS port."
                 )
                 LogBus.log("EngineManager", err.message!!, "ERROR")
                 return Result.failure(err)
             }
-            chainEngine = hop
-            LogBus.log("EngineManager", "Chain hop up on 127.0.0.1:$chainPort (${chainProfile.name})")
+            LogBus.log("EngineManager", "Chain hop up on 127.0.0.1:$chainPort (${chainProfile.label})")
         }
 
         val chosen = adapters[profile.preferredEngine] ?: return Result.failure(
             IllegalStateException("No SOCKS engine for ${profile.preferredEngine.displayName}.")
         )
-        if ((chosen.type == EngineType.TOR || chosen.type == EngineType.AETHER) &&
+        if ((chosen.type == EngineType.TOR || chosen.type == EngineType.AETHER || chosen.type == EngineType.PSIPHON) &&
             (options.routingPreset != "ALL_PROXY" || options.customDirect.isNotBlank() ||
                 options.customProxy.isNotBlank() || options.customBlock.isNotBlank())
         ) {
             LogBus.log("EngineManager", "Routing preset and custom rules do not apply to ${chosen.type.displayName}; it decides its own routing.", "ERROR")
         }
-        val startResult = chosen.start(profile, options, socksPort, chainPort)
+        // Own the engine before starting. Cancellation during bootstrap must
+        // stop the process even if it never reached the ready state.
+        activeEngine = chosen
+        val startResult = if (chosen is ProcessEngineAdapter) {
+            chosen.start(profile, options, socksPort, chainPort)
+        } else if (chosen is PsiphonEngineAdapter) {
+            chosen.startVia(profile, socksPort, chainPort)
+        } else {
+            chosen.start(profile, options, socksPort)
+        }
         if (startResult.isFailure) {
             stopChain()
             return Result.failure(startResult.exceptionOrNull()!!)
@@ -152,7 +161,6 @@ class MultiCoreEngineManager(context: Context) {
             LogBus.log("EngineManager", err.message!!, "ERROR")
             return Result.failure(err)
         }
-        activeEngine = chosen
         return Result.success(chosen.type)
     }
 
@@ -189,6 +197,7 @@ class MultiCoreEngineManager(context: Context) {
         port: Int,
         probe: suspend (Int) -> Int
     ): Int {
+        if (profile.preferredEngine == EngineType.PSIPHON) return -1
         if (profile.kind == ProfileKind.AMNEZIAWG ||
             profile.preferredEngine == EngineType.AMNEZIAWG ||
             profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||
@@ -213,6 +222,7 @@ class MultiCoreEngineManager(context: Context) {
             )
             return -1
         }
+        if (port !in 1024..65534 || port in (options.socksPort - 1)..(options.socksPort + 1)) return -1
         val engine = ProcessEngineAdapter(appContext, profile.preferredEngine, "test-$port")
         return try {
             val testOptions = options.copy(socksPort = port, chainProfileId = "")
@@ -276,7 +286,11 @@ class MultiCoreEngineManager(context: Context) {
 
     /** True while the main core (and the chain hop, when there is one) lives. */
     fun isSessionAlive(): Boolean {
-        val mainAlive = activeEngine?.isProcessAlive() ?: false
+        val mainAlive = when (val engine = activeEngine) {
+            is ProcessEngineAdapter -> engine.isProcessAlive()
+            is PsiphonEngineAdapter -> engine.state.value == com.nightline.ng.engines.api.ConnectionState.CONNECTED
+            else -> false
+        }
         return mainAlive && (chainEngine?.isProcessAlive() ?: true)
     }
 
@@ -291,7 +305,10 @@ class MultiCoreEngineManager(context: Context) {
      * coroutine can be trusted to run again.
      */
     fun stopSessionNow() {
-        activeEngine?.destroyProcessNow()
+        when (val engine = activeEngine) {
+            is ProcessEngineAdapter -> engine.destroyProcessNow()
+            is PsiphonEngineAdapter -> engine.stopNow()
+        }
         activeEngine = null
         chainEngine?.destroyProcessNow()
         chainEngine = null
@@ -307,6 +324,9 @@ class MultiCoreEngineManager(context: Context) {
         if (socksPort <= 65520) socksPort + 10 else socksPort - 10
 
     private fun chainProblem(profile: ProfileConfig, chainProfile: ProfileConfig): String? {
+        if (chainProfile.chainProfileId != null) return "Only one chain hop is supported."
+        if (chainProfile.preferredEngine == EngineType.PSIPHON)
+            return "Psiphon can be the exit of a chain only."
         if (profile.id == chainProfile.id) {
             return "A profile cannot be its own chain hop."
         }
@@ -330,7 +350,7 @@ class MultiCoreEngineManager(context: Context) {
         if (profile.wireGuard != null) {
             return "A WireGuard endpoint cannot be chained here; endpoint detour is not in the sing-box schema we verified."
         }
-        if (profile.rawConfig.trim().startsWith("{")) {
+        if (profile.preferredEngine != EngineType.PSIPHON && profile.rawConfig.trim().startsWith("{")) {
             return "A chain cannot be added to a raw JSON config, which is used exactly as supplied."
         }
         if (chainProfile.rawConfig.trim().startsWith("{") &&

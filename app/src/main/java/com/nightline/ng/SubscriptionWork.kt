@@ -33,16 +33,7 @@ class SubscriptionUpdateWorker(
     params: WorkerParameters
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = try {
-        doWorkInternal()
-    } catch (err: kotlinx.coroutines.CancellationException) {
-        throw err
-    } catch (err: Throwable) {
-        LogBus.log("Subscriptions", "Background refresh failed (${err.javaClass.simpleName}: ${err.message}).", "ERROR")
-        Result.success()
-    }
-
-    private suspend fun doWorkInternal(): Result {
+    override suspend fun doWork(): Result {
         LogBus.init(applicationContext)
         val store = NightLineStore.get(applicationContext)
         if (store.settings.value.subscriptionUpdateIntervalHours <= 0) return Result.success()
@@ -81,13 +72,6 @@ object SubscriptionScheduler {
 
     /** Apply the stored setting now: enqueue/update, or cancel when off. */
     fun apply(context: Context) {
-        runCatching { applyInternal(context) }.onFailure { err ->
-            LogBus.init(context)
-            LogBus.log("Subscriptions", "Scheduling failed (${err.javaClass.simpleName}: ${err.message}).", "ERROR")
-        }
-    }
-
-    private fun applyInternal(context: Context) {
         val settings = NightLineStore.get(context).settings.value
         val hours = settings.subscriptionUpdateIntervalHours
         val manager = WorkManager.getInstance(context.applicationContext)

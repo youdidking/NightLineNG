@@ -38,15 +38,6 @@ class NightLineTileService : TileService() {
     override fun onClick() {
         super.onClick()
         LogBus.init(this)
-        // A tile click that throws crashes the process; a store or system
-        // refusal here opens the app instead.
-        runCatching { onClickInternal() }.onFailure { err ->
-            LogBus.log("Tile", "Tile click failed (${err.javaClass.simpleName}: ${err.message}).", "ERROR")
-            runCatching { openApp() }
-        }
-    }
-
-    private fun onClickInternal() {
         val state = NightLineVpnService.serviceState.value
         if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING ||
             state == ConnectionState.VERIFYING_DATAPATH
@@ -82,9 +73,7 @@ class NightLineTileService : TileService() {
         if (!started) openApp() else updateTile()
     }
 
-    private fun updateTile() = runCatching { updateTileInternal() }.getOrDefault(Unit)
-
-    private fun updateTileInternal() {
+    private fun updateTile() {
         val tile = qsTile ?: return
         val state = NightLineVpnService.serviceState.value
         tile.label = "NightLineNG"

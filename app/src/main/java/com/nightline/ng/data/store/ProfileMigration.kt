@@ -6,17 +6,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/**
- * Removes profiles of engines this app no longer ships BEFORE typed
- * decoding. ignoreUnknownKeys does not help with an unknown enum value:
- * one old PSIPHON profile would fail the whole profiles.json decode and
- * quarantine every working node with it. Removed ids also clear chain
- * references and the backup selection. Malformed input is returned
- * unchanged so the caller's normal corrupt-file path decides.
- */
-object ProfileMigration {
+import com.nightline.ng.engines.api.PsiphonSettings
 
-    private val removedEngines = setOf("PSIPHON")
+/** Keep current Psiphon profiles. Remove unsupported legacy markers before
+ *  decoding so one old entry cannot invalidate the whole profile store. */
+object ProfileMigration {
 
     fun profilesText(text: String): String = runCatching {
         val root = Json.parseToJsonElement(text)
@@ -40,8 +34,10 @@ object ProfileMigration {
             (obj[key] as? JsonPrimitive)?.content
         fun removed(element: JsonElement): Boolean {
             val obj = element as? JsonObject ?: return false
-            return field(obj, "kind") in removedEngines ||
-                field(obj, "preferredEngine") in removedEngines
+            val kind = field(obj, "kind") == "PSIPHON"
+            val engine = field(obj, "preferredEngine") == "PSIPHON"
+            return (kind || engine) && (!kind || !engine ||
+                PsiphonSettings.parse(field(obj, "rawConfig").orEmpty()) == null)
         }
         val removedIds = array.filter { removed(it) }
             .mapNotNull { (it as? JsonObject)?.let { obj -> field(obj, "id") } }.toSet()

@@ -21,15 +21,12 @@ val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono_semibold, FontWeight.SemiBold)
 )
 
-/**
- * Chakra Petch (SIL OFL-1.1): clipped-corner technical Latin, the same cut
- * geometry as the icon set. Static SemiBold/Bold files, so API 24 renders
- * the real weight instead of a variable font's default. Headings and the
- * wordmark only; long English text stays Vazirmatn, numbers stay mono.
- */
-val ChakraPetchFamily = FontFamily(
-    Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
-    Font(R.font.chakra_petch_bold, FontWeight.Bold)
+val RyeLogoFamily = FontFamily(
+    Font(R.font.rye_regular, FontWeight.Normal)
+)
+
+val CinzelLogoFamily = FontFamily(
+    Font(R.font.cinzel_decorative_bold, FontWeight.Bold)
 )
 
 private fun faStyle(size: Int, line: Int, weight: FontWeight) = TextStyle(
@@ -58,33 +55,6 @@ val NightLineTypography = Typography(
     labelSmall = faStyle(11, 16, FontWeight.Medium)
 )
 
-private fun enTitle(size: Int, line: Int, weight: FontWeight) = TextStyle(
-    fontFamily = ChakraPetchFamily,
-    fontSize = size.sp,
-    lineHeight = line.sp,
-    fontWeight = weight,
-    letterSpacing = 0.2.sp
-)
-
-/** English: Chakra Petch headings, the Persian scale's readable body. */
-val EnglishTypography = Typography(
-    displayLarge = enTitle(42, 50, FontWeight.Bold),
-    displayMedium = enTitle(35, 43, FontWeight.Bold),
-    displaySmall = enTitle(31, 39, FontWeight.Bold),
-    headlineLarge = enTitle(27, 35, FontWeight.Bold),
-    headlineMedium = enTitle(23, 31, FontWeight.Bold),
-    headlineSmall = enTitle(20, 28, FontWeight.Bold),
-    titleLarge = enTitle(18, 26, FontWeight.SemiBold),
-    titleMedium = enTitle(16, 24, FontWeight.SemiBold),
-    titleSmall = enTitle(14, 20, FontWeight.SemiBold),
-    bodyLarge = NightLineTypography.bodyLarge,
-    bodyMedium = NightLineTypography.bodyMedium,
-    bodySmall = NightLineTypography.bodySmall,
-    labelLarge = NightLineTypography.labelLarge,
-    labelMedium = NightLineTypography.labelMedium,
-    labelSmall = NightLineTypography.labelSmall
-)
-
 val MonoStyle = TextStyle(
     fontFamily = JetBrainsMonoFamily,
     fontSize = 13.sp,
@@ -109,21 +79,28 @@ val MonoSmallStyle = TextStyle(
     textDirection = TextDirection.Ltr
 )
 
-/** Wordmark and short English headings, always LTR. */
+/**
+ * English display styles in Rye (SIL OFL-1.1; CI fetches Rye-Regular, the
+ * font's only weight, so both styles stay Normal). For the wordmark and
+ * short English headings only, always LTR: Persian text keeps Vazirmatn
+ * and numbers and technical text keep the mono styles above. Rye is wide
+ * and decorative, so sizes sit below the Persian display scale and callers
+ * should keep these to one short line. Render on a device is untested.
+ */
 val EnglishDisplayStyle = TextStyle(
-    fontFamily = ChakraPetchFamily,
+    fontFamily = RyeLogoFamily,
     fontSize = 34.sp,
     lineHeight = 40.sp,
-    fontWeight = FontWeight.Bold,
-    letterSpacing = 0.4.sp,
+    fontWeight = FontWeight.Normal,
+    letterSpacing = 0.sp,
     textDirection = TextDirection.Ltr
 )
 
 val EnglishTitleStyle = TextStyle(
-    fontFamily = ChakraPetchFamily,
-    fontSize = 21.sp,
-    lineHeight = 27.sp,
-    fontWeight = FontWeight.Bold,
-    letterSpacing = 0.4.sp,
+    fontFamily = RyeLogoFamily,
+    fontSize = 20.sp,
+    lineHeight = 26.sp,
+    fontWeight = FontWeight.Normal,
+    letterSpacing = 0.sp,
     textDirection = TextDirection.Ltr
 )

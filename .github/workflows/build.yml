@@ -6,16 +6,98 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Preview uses verified native inputs and a temporary signing key. Native rebuild uses the existing source pipeline.'
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - native-rebuild
 
 permissions:
   contents: read
 
-concurrency:
-  group: nightlineng-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  preview:
+    name: Manual preview · ARM64 and ARMv7
+    if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Android SDK and checked runtime inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+          python3 tools/prepare_android.py
+
+      - name: Test and sign isolated preview APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon :app:testDebugUnitTest :engines:manager:testDebugUnitTest
+          umask 077
+          export NIGHTLINE_KEYSTORE_PATH="$RUNNER_TEMP/nightline-preview.p12"
+          export NIGHTLINE_KEY_ALIAS=nightline-preview
+          NIGHTLINE_KEYSTORE_PASSWORD="$(openssl rand -hex 32)"
+          export NIGHTLINE_KEYSTORE_PASSWORD
+          export NIGHTLINE_KEY_PASSWORD="$NIGHTLINE_KEYSTORE_PASSWORD"
+          echo "::add-mask::$NIGHTLINE_KEYSTORE_PASSWORD"
+          keytool -genkeypair -noprompt -keyalg RSA -keysize 3072 -validity 3650 \
+            -dname 'CN=NightLineNG Actions Preview' -storetype PKCS12 \
+            -keystore "$NIGHTLINE_KEYSTORE_PATH" -alias "$NIGHTLINE_KEY_ALIAS" \
+            -storepass:env NIGHTLINE_KEYSTORE_PASSWORD -keypass:env NIGHTLINE_KEY_PASSWORD
+          bash ./gradlew --no-daemon -PnightlinePreview :app:assembleRelease
+
+      - name: Check signatures, ABIs and bundled data
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="app/build/outputs/apk/release/app-$abi-release.apk"
+            test -s "$apk"
+            python3 tools/verify_apk.py "$apk"
+            "$tools/apksigner" verify --verbose "$apk"
+            "$tools/zipalign" -c 4 "$apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
+            grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
+            grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
+            cp "$apk" "dist/NightLineNG-preview-$abi.apk"
+          done
+          cd dist
+          sha256sum NightLineNG-preview-*.apk > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Downloadable preview APKs and SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: NightLineNG-preview-ARM-${{ github.run_number }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.build_mode == 'native-rebuild'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,16 +166,15 @@ jobs:
           curl -fsSL "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-Regular.ttf" -o core/design/src/main/res/font/jetbrains_mono_regular.ttf
           curl -fsSL "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-SemiBold.ttf" -o core/design/src/main/res/font/jetbrains_mono_semibold.ttf
 
-          # Chakra Petch (SIL OFL-1.1), English headings. Static weights, so
-          # API 24-25 render the real SemiBold/Bold, not a variable default.
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/chakrapetch/ChakraPetch-SemiBold.ttf" -o core/design/src/main/res/font/chakra_petch_semibold.ttf
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/chakrapetch/ChakraPetch-Bold.ttf" -o core/design/src/main/res/font/chakra_petch_bold.ttf
+          # Display Logo Fonts (SIL OFL-1.1)
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/rye/Rye-Regular.ttf" -o core/design/src/main/res/font/rye_regular.ttf
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/cinzeldecorative/CinzelDecorative-Bold.ttf" -o core/design/src/main/res/font/cinzel_decorative_bold.ttf
 
           # Font licenses (SIL OFL-1.1), bundled as assets -- never in res/font,
           # where a .txt would break resource compilation. Mandatory: an OFL
           # font without its licence text must not ship.
           mkdir -p app/src/main/assets/licenses/fonts
-          for family in vazirmatn jetbrainsmono chakrapetch; do
+          for family in vazirmatn jetbrainsmono rye cinzeldecorative; do
             curl -fsSL "https://github.com/google/fonts/raw/main/ofl/${family}/OFL.txt" \
               -o "app/src/main/assets/licenses/fonts/${family}-OFL.txt"
             test -s "app/src/main/assets/licenses/fonts/${family}-OFL.txt"
@@ -601,17 +682,16 @@ jobs:
               test -s "app/src/main/jniLibs/$abi/$lib" || { echo "::error::missing $abi/$lib"; exit 1; }
             done
           done
-          # Official Psiphon core/AAR removed (docs/research-psiphon.md).
-          test ! -e engines/manager/libs/ca.psiphon.aar
-          test -z "$(find app/src/main/jniLibs -name libgojni.so -print -quit)"
-          test ! -e engines/manager/src/main/java/com/nightline/ng/engines/manager/PsiphonEngineAdapter.kt
+          python3 tools/prepare_android.py --psiphon-only
+          test -s engines/manager/libs/ca.psiphon.aar
+          test -s app/src/main/assets/licenses/psiphon-tunnel-core-LICENSE.txt
           test -s app/src/main/assets/nightline/worker-single-file.js
           test -s app/src/main/assets/geoip/country.bin
           test -s app/src/main/assets/licenses/db-ip-lite-CC-BY-4.0.txt
           for file in geoip.dat geosite.dat geoip-ir.srs geosite-ir.srs; do
             test -s "app/src/main/assets/rules/$file" || { echo "::error::missing rules/$file"; exit 1; }
           done
-          for font in vazirmatn_regular vazirmatn_medium vazirmatn_bold vazirmatn_extrabold jetbrains_mono_regular jetbrains_mono_semibold chakra_petch_semibold chakra_petch_bold; do
+          for font in vazirmatn_regular vazirmatn_medium vazirmatn_bold vazirmatn_extrabold jetbrains_mono_regular jetbrains_mono_semibold rye_regular cinzel_decorative_bold; do
             test -s "core/design/src/main/res/font/$font.ttf" || { echo "::error::missing font $font"; exit 1; }
           done
           test -s app/src/main/assets/licenses/NightLineNG-GPL-3.0.txt
@@ -625,7 +705,7 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Run Unit Tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        run: gradle :app:testDebugUnitTest :engines:manager:testDebugUnitTest --stacktrace
 
       # Owner release signing, secrets only (never in the repo, never echoed):
       # NIGHTLINE_KEYSTORE_BASE64, NIGHTLINE_KEYSTORE_PASSWORD,
@@ -678,25 +758,8 @@ jobs:
           set -euo pipefail
           for apk in app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk; do
             echo "=== $apk ==="
-            listing=$(unzip -l "$apk")
-            grep -E 'lib/|assets/nightline/|AndroidManifest' <<<"$listing" || true
-            for lib in libxray.so libsingbox.so libusque.so libhev-socks5-tunnel.so libnightline-awg.so libtor.so libaether.so libnightline-tun2socks.so; do
-              grep -q "lib/.*/$lib" <<<"$listing" || { echo "::error::$apk missing $lib"; exit 1; }
-            done
-            if grep -qE 'libgojni\.so|ca\.psiphon|psiphon-tunnel-core-LICENSE' <<<"$listing"; then echo "::error::$apk still contains the official Psiphon core"; exit 1; fi
-            grep -q 'assets/nightline/worker-single-file.js' <<<"$listing" \
-              || { echo "::error::$apk missing the pinned panel bundle"; exit 1; }
-            grep -q 'assets/geoip/country.bin' <<<"$listing" \
-              || { echo "::error::$apk missing the offline country table"; exit 1; }
-            grep -q 'assets/licenses/db-ip-lite-CC-BY-4.0.txt' <<<"$listing" \
-              || { echo "::error::$apk missing the DB-IP attribution"; exit 1; }
-            for asset in assets/rules/geoip.dat assets/rules/geosite.dat assets/rules/geoip-ir.srs assets/rules/geosite-ir.srs assets/licenses/NightLineNG-GPL-3.0.txt assets/licenses/THIRD_PARTY_NOTICES.md; do
-              grep -q "$asset" <<<"$listing" || { echo "::error::$apk missing $asset"; exit 1; }
-            done
-            fonts=$(grep -c '\.ttf$' <<<"$listing" || true)
-            test "$fonts" -ge 8 || { echo "::error::$apk has $fonts font files, expected 8"; exit 1; }
-            abi_count=$(grep -oE 'lib/(arm64-v8a|armeabi-v7a)/' <<<"$listing" | sort -u | wc -l)
-            test "$abi_count" -eq 1 || { echo "::error::$apk is not a single-ABI split"; exit 1; }
+            unzip -l "$apk" | grep -E 'lib/|assets/nightline/|AndroidManifest' || true
+            python3 tools/verify_apk.py "$apk"
           done
           if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
             APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
@@ -744,7 +807,7 @@ jobs:
       # v1.0.0; delete the old v1.0.0 release and tag first to replace it.
       - name: Check whether the release tag already exists
         id: release_gate
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.app_ver.outputs.release_tag }}
@@ -769,20 +832,19 @@ jobs:
           fi
 
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && steps.release_gate.outputs.publish == 'true'
+        if: github.event_name == 'push' && steps.release_gate.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.app_ver.outputs.release_tag }}
           name: NightLineNG ${{ steps.app_ver.outputs.version_name }}
           make_latest: true
-          fail_on_unmatched_files: true
           body: |
             ## NightLineNG ${{ steps.app_ver.outputs.version_name }}
 
             Modular multi-runtime Android proxy & VPN client (API 24-35), Persian and English.
 
-            - **Cores:** Xray-core, sing-box, usque (MASQUE), AmneziaWG, direct Tor without bridges (TCP), open Aether engine (API 26+), hev-socks5-tunnel and an optional tun2socks bridge. Official Psiphon page/core removed; no proprietary AetherST. The pinned upstream Aether source still contains an internal module this app never enables, so complete removal of that upstream module is not claimed; see the repository checklist.
-            - **Included:** Iran routing data, offline DB-IP Lite server-country table (CC BY 4.0), Vazirmatn/JetBrains Mono/Chakra Petch fonts, pinned hash-checked in-app NightLine panel installer for your own Cloudflare Workers or Pages.
+            - **Cores:** Xray-core, sing-box, usque (MASQUE), AmneziaWG, direct Tor without bridges (TCP), open Aether engine (API 26+), hev-socks5-tunnel and an optional tun2socks bridge. Official Psiphon 2.0.44 for authorized user configurations, plus AnyTLS via sing-box. The pinned upstream Aether source still contains an internal module this app never enables, so complete removal of that upstream module is not claimed; see the repository checklist.
+            - **Included:** Iran routing data, offline DB-IP Lite server-country table (CC BY 4.0), Vazirmatn/JetBrains Mono/Rye/Cinzel Decorative fonts, pinned hash-checked in-app NightLine panel installer for your own Cloudflare Workers or Pages.
             - **Files:** `NightLineNG-${{ steps.app_ver.outputs.release_tag }}-arm64-v8a.apk` for most current phones, `NightLineNG-${{ steps.app_ver.outputs.release_tag }}-armeabi-v7a.apk` for older 32-bit ARM phones, plus `SHA256SUMS.txt`.
             - **Build:** `${{ steps.signing.outputs.mode }}` (release = owner-signed and apksigner-verified; debug = installable, no signing secrets were set). versionCode ${{ steps.app_ver.outputs.version_code }}.
             - Built by GitHub Actions and checked inside each APK; not yet tested on a real device.

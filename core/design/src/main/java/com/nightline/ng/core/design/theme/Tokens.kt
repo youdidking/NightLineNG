@@ -24,7 +24,7 @@ object NL {
     val connectSize = 148.dp
     val connectRing = 172.dp
     val nodeRow = 72.dp
-    val graphHeight = 120.dp
+    val graphHeight = 86.dp
 
     const val animFast = 90
     const val animState = 250

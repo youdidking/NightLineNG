@@ -23,9 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Runs one bundled core as a child process exposing a loopback SOCKS5 port.
@@ -58,15 +55,6 @@ class ProcessEngineAdapter(
     @Volatile
     private var cachedVersion: String? = null
 
-    /** This adapter's one claim on Aether's identity files, if it has one. */
-    private val aetherProcessMarked = AtomicBoolean(false)
-
-    private fun releaseAetherProcess() {
-        if (aetherProcessMarked.compareAndSet(true, false)) {
-            AetherIdentity.markProcessStopped()
-        }
-    }
-
     private fun binaryFile(): File {
         val nativeBin = File(context.applicationInfo.nativeLibraryDir, type.binaryName)
         if (nativeBin.exists()) return nativeBin
@@ -79,7 +67,9 @@ class ProcessEngineAdapter(
      * is not in the APK simply stays absent, and the compiler then says only
      * what it can say without it.
      */
-    private fun ensureBundledRuleData(): File {
+    private companion object { val rulesLock = Any() }
+
+    private fun ensureBundledRuleData(): File = synchronized(rulesLock) {
         val rulesDir = File(context.filesDir, "rules").apply { mkdirs() }
         listOf(
             "geoip.dat", "geosite.dat", "geosite-ir.srs", "geoip-ir.srs",
@@ -90,7 +80,11 @@ class ProcessEngineAdapter(
             if (!target.exists() || target.length() == 0L) {
                 runCatching {
                     context.assets.open("rules/$fileName").use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
+                        val temp = File.createTempFile("bundle-", ".tmp", rulesDir)
+                        try {
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                            if (target.length() == 0L) check(temp.length() > 0L && temp.renameTo(target))
+                        } finally { temp.delete() }
                     }
                 }
             }
@@ -107,7 +101,7 @@ class ProcessEngineAdapter(
      * off the main thread.
      */
     override fun reportedVersion(): String {
-        if (type == EngineType.AMNEZIAWG) {
+        if (type == EngineType.AMNEZIAWG || type == EngineType.PSIPHON) {
             return "In-process library, not an executable (${type.binaryName})"
         }
         cachedVersion?.let { return it }
@@ -118,7 +112,7 @@ class ProcessEngineAdapter(
         // Aether is never probed for a version: with no flags it prompts,
         // and no --version contract was verified at the pinned commit.
         if (type == EngineType.AETHER) return "Installed (Aether, QW-AI-Code e8f06f2, version not probed)"
-        val args = if (type == EngineType.MASQUE || type == EngineType.TOR) listOf("--version") else listOf("version")
+        val args = if (type == EngineType.TOR) listOf("--version") else listOf("version")
         val line = runCatching { runForFirstLine(bin, args) }.getOrNull()
         val version = line?.takeIf { it.isNotBlank() }
             ?: "Installed (${type.displayName}, version not reported)"
@@ -135,6 +129,7 @@ class ProcessEngineAdapter(
             runCatching {
                 proc.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
+                        if (type == EngineType.MASQUE && !line.startsWith("usque version:", true)) continue
                         if (firstLine == null && line.isNotBlank()) firstLine = line.trim()
                     }
                 }
@@ -194,7 +189,7 @@ class ProcessEngineAdapter(
         socksPort: Int,
         chainSocksPort: Int?
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (type == EngineType.AMNEZIAWG) {
+        if (type == EngineType.AMNEZIAWG || type == EngineType.PSIPHON) {
             _state.value = ConnectionState.ERROR
             return@withContext Result.failure(
                 IllegalStateException("${type.displayName} is an in-process library and must never be executed as a process.")
@@ -229,7 +224,8 @@ class ProcessEngineAdapter(
             return@withContext Result.failure(IllegalArgumentException(msg))
         }
 
-        val rulesDir = ensureBundledRuleData()
+        val rulesDir = if (type == EngineType.XRAY || type == EngineType.SINGBOX)
+            ensureBundledRuleData() else context.filesDir
         val hasGeo = File(rulesDir, "geoip.dat").length() > 0L &&
             File(rulesDir, "geosite.dat").length() > 0L
 
@@ -243,16 +239,7 @@ class ProcessEngineAdapter(
                     // are validated here, inside runCatching, so a tampered
                     // stored profile is a clear session error, not a throw
                     // out of start() when the command is built below.
-                    // Account creation is not a connection side effect: the
-                    // one explicit, consent-gated flow is AetherIdentity.
-                    val cfg = validatedAether(profile)
-                    val identity = AetherIdentity.status(context, cfg.protocol)
-                        ?: throw IllegalArgumentException("Unknown Aether protocol.")
-                    require(identity.allPresent) {
-                        "Aether identity is not prepared for ${identity.protocol} " +
-                            "(missing: ${identity.missingLabels.joinToString(", ")}). " +
-                            "Prepare it in the Aether account flow first."
-                    }
+                    validatedAether(profile)
                     ""
                 }
                 else -> ConfigCompiler.compile(
@@ -287,7 +274,7 @@ class ProcessEngineAdapter(
             EngineType.TOR -> listOf(bin.absolutePath, "-f", configFile.absolutePath)
             EngineType.AETHER -> aetherCommand(bin, profile, options, socksPort)
             // Unreachable: start() refuses the in-process library above.
-            EngineType.AMNEZIAWG ->
+            EngineType.AMNEZIAWG, EngineType.PSIPHON ->
                 error("${type.displayName} must never be executed")
         }
 
@@ -301,32 +288,25 @@ class ProcessEngineAdapter(
             // included) in its working directory; give it a persistent
             // app-private one of its own, never the shared filesDir root.
             val workDir = if (type == EngineType.AETHER) {
-                AetherIdentity.directory(context)
+                File(context.filesDir, "aether").apply { mkdirs() }
             } else context.filesDir
             val pb = ProcessBuilder(command)
                 .directory(workDir)
                 .redirectErrorStream(true)
             if (type == EngineType.AETHER) {
-                AetherIdentity.applyEnvironment(
-                    pb, context, workDir, profile.aether?.http2 == true
-                )
+                pb.environment()["HOME"] = workDir.absolutePath
+                pb.environment()["TMPDIR"] = workDir.absolutePath
+                // The engine links the NDK C++ runtime shipped beside it; an
+                // executable (unlike a dlopen'ed library) only finds it here.
+                pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
+                pb.environment()["AETHER_MASQUE_HTTP2"] =
+                    if (profile.aether?.http2 == true) "1" else "0"
             }
             pb.environment()["XRAY_LOCATION_ASSET"] = rulesDir.absolutePath
             pb.environment()["GOMAXPROCS"] = "2"
             pb.environment()["GOGC"] = "150"
 
-            if (type == EngineType.AETHER) {
-                check(AetherIdentity.tryMarkProcessRunning()) {
-                    "Aether identity preparation is running; wait for it to finish before connecting."
-                }
-                aetherProcessMarked.set(true)
-            }
-            val proc = try {
-                pb.start()
-            } catch (error: Exception) {
-                releaseAetherProcess()
-                throw error
-            }
+            val proc = pb.start()
             activeProcess = proc
 
             logPumpJob = scope.launch {
@@ -345,7 +325,6 @@ class ProcessEngineAdapter(
                 // to two seconds later -- and a core that died during start
                 // is explained by its own last lines above this one.
                 if (!isAlive(proc)) {
-                    releaseAetherProcess()
                     LogBus.log(
                         type.displayName,
                         "Process exited with code ${runCatching { proc.exitValue() }.getOrNull()}.",
@@ -373,13 +352,10 @@ class ProcessEngineAdapter(
         options: RuntimeOptions,
         socksPort: Int
     ): List<String> {
-        val masque = profile.masqueConfig?.let { ProfileOptionRules.normalizedMasque(it) }
-            ?: if (profile.masqueConfig == null) null else throw IllegalArgumentException(
-                "Stored MASQUE options are not valid (transport, MTU, port, SNI or a timeout)."
-            )
-        val mtu = masque?.mtu ?: options.mtu.coerceIn(576, 1500)
-        val connectPort = masque?.connectPort ?: 443
-        val keepalive = masque?.keepaliveSeconds ?: 30
+        val masque = profile.masqueConfig
+        val mtu = (masque?.mtu?.takeIf { it > 0 } ?: options.mtu).coerceIn(576, 1500)
+        val connectPort = (masque?.connectPort?.takeIf { it > 0 } ?: 443).coerceIn(1, 65535)
+        val keepalive = (masque?.keepaliveSeconds?.takeIf { it > 0 } ?: 30).coerceIn(1, 600)
         val command = mutableListOf(
             bin.absolutePath, "-c", configFile.absolutePath,
             "socks",
@@ -388,13 +364,12 @@ class ProcessEngineAdapter(
             "-P", connectPort.toString(),
             "-k", "${keepalive}s",
             "-m", mtu.toString(),
-            "-r", "${masque?.reconnectSeconds ?: 1}s",
-            "--udp-timeout", "${masque?.udpTimeoutSeconds ?: 60}s"
+            "-r", "1s",
+            "--udp-timeout", "60s"
         )
         if (masque?.transport?.uppercase() == "H2") command.add("--http2")
         if (options.enableIpv6 || masque?.enableIpv6 == true) command.add("-6")
-        masque?.sni?.takeIf { it.isNotBlank() }?.let { command.addAll(listOf("-s", it)) }
-        LogBus.log("MASQUE", "Options transport=${masque?.transport ?: "H3"}, port=$connectPort, mtu=$mtu, ipv6=${options.enableIpv6 || masque?.enableIpv6 == true}, sni=${if (masque?.sni.isNullOrBlank()) "core-default" else "user"}")
+        masque?.sni?.takeIf { it.isNotBlank() }?.let { command.addAll(listOf("-s", it.trim())) }
         return command
     }
 
@@ -463,11 +438,7 @@ class ProcessEngineAdapter(
         socksPort: Int
     ): List<String> {
         val cfg = validatedAether(profile)
-        val command = mutableListOf(
-            bin.absolutePath,
-            "--config", AetherIdentity.baseConfig(context).absolutePath,
-            "--bind", "127.0.0.1:$socksPort"
-        )
+        val command = mutableListOf(bin.absolutePath, "--bind", "127.0.0.1:$socksPort")
         command.add(
             when (cfg.protocol) {
                 "WG", "WIREGUARD" -> "--wg"
@@ -548,10 +519,7 @@ class ProcessEngineAdapter(
                 _state.value = ConnectionState.ERROR
                 return@withContext false
             }
-            val reachable = runCatching {
-                Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", socksPort), 400) }
-                true
-            }.getOrDefault(false)
+            val reachable = localSocksReady(socksPort)
 
             if (reachable && (coreReady || (type != EngineType.TOR && type != EngineType.AETHER))) {
                 _state.value = ConnectionState.CONNECTED
@@ -594,7 +562,6 @@ class ProcessEngineAdapter(
                 }
             }
         }
-        releaseAetherProcess()
         logPumpJob?.cancel()
         logPumpJob = null
         // The runtime config can be an account secret (MASQUE); it does not
@@ -615,7 +582,6 @@ class ProcessEngineAdapter(
         val proc = activeProcess
         activeProcess = null
         if (proc != null) runCatching { proc.destroy() }
-        releaseAetherProcess()
         logPumpJob?.cancel()
         logPumpJob = null
         runCatching { lastConfigFile?.delete() }

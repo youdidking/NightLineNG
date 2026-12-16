@@ -11,6 +11,9 @@ texts, and not legal advice.
 
 | Component | Pin | Licence | How it ships |
 |---|---|---|---|
+| [Psiphon Tunnel Core](https://github.com/Psiphon-Labs/psiphon-tunnel-core/tree/v2.0.44) | Android library 2.0.44 | GPL-3.0 | Official AAR, Android ARM only. Network configuration supplied separately by the user. |
+| [flag-icons](https://github.com/lipis/flag-icons/tree/v7.8.0) | 7.8.0 | MIT | Local WebP flags, credit and licence in assets/licenses/flag-icons-MIT.txt |
+| Android NDK runtime | r28c ARM64 | LLVM runtime licences | libc++_shared.so with 16 KiB alignment. See bundled NDK NOTICE. |
 | XTLS/Xray-core | `ea4ba94dc7e678920fbd9ead8ce0b0194ff7a4e2` | MPL-2.0 | separate executable |
 | SagerNet/sing-box | `c56f922c48ebbc336ccc53acbc7ed8f1a71f24b3` | GPL-3.0-or-later + name/affiliation condition in its LICENSE | separate executable; NightLineNG is independent and not affiliated with SagerNet |
 | Diniboy1123/usque | `6aa03fc97d12848dce34eedbd187fb1077b5d1ea` | MIT | separate executable |
@@ -23,7 +26,7 @@ texts, and not legal advice.
 | QW-AI-Code/Aether | `e8f06f243df0e93a8ef0b8720eaf0a696898c558` | **AGPL-3.0-or-later** + its THIRD_PARTY_NOTICES; not relicensed under NightLineNG's GPL | separate executable built by upstream's own script, API 26+; distributing it carries AGPL source obligations |
 | xjasonlyu/tun2socks | `a28d36d0bc2f90e5c93dfb9b580354d28be9c8b1` | MIT | optional cgo/JNI bridge beside hev |
 | DB-IP IP to Country Lite | December 2026, published SHA-1 checked in CI | CC BY 4.0 — IP Geolocation by DB-IP (https://db-ip.com) | converted in CI to `assets/geoip/country.bin`, attribution in assets and Settings |
-| Vazirmatn, JetBrains Mono, Chakra Petch | upstream at CI time | SIL OFL-1.1 | fonts, OFL text in assets |
+| Vazirmatn, JetBrains Mono, Rye, Cinzel Decorative | upstream at CI time | SIL OFL-1.1 | fonts, OFL text in assets |
 
 The non-commercial panel is the one real conflict: the GPL code does not make
 an APK containing the panel sellable. Free distribution with attribution is
@@ -56,4 +59,7 @@ DrAlanK/Alan-RIP-Dpi-Android (AGPL-3.0 + NOTICE conditions,
 `18bfc53ab80eb6d1596848912344d131f3b0de72`), CluvexStudio/ZedSecure
 (AGPL-3.0, `aa807789b97df992de10db51d4132ec2973dae6b`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
-shirokhorshid and the official Psiphon core (neither page nor official core/AAR ships in the rebuilt 1.0.0; the pinned upstream Aether source still contains an internal module this app never enables, so complete removal of that upstream module is not claimed).
+shirokhorshid and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
+The Android library above is independent of the internal Aether module, which is not enabled.
+The 1.1.0 preview reuses native components and rule data from the project's hash-checked
+v1.0.0 ARM packages. See tools/prepare_android.py for the exact inputs.

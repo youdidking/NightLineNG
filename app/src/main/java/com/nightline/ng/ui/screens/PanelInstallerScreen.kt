@@ -33,8 +33,6 @@ import com.nightline.ng.core.design.theme.NL
 import com.nightline.ng.data.installer.CloudflarePanelInstaller
 import com.nightline.ng.data.model.AppSettings
 import com.nightline.ng.data.store.NightLineStore
-import com.nightline.ng.engines.api.LogBus
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -257,13 +255,6 @@ internal fun PanelInstallerSettings(store: NightLineStore, settings: AppSettings
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
-                if (!done.verified && done.verifyDetail.isNotBlank()) {
-                    Text(
-                        done.verifyDetail,
-                        style = MonoSmallStyle,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
                 Text(done.panelUrl, style = MonoSmallStyle)
                 Text("${done.scriptName} · ${done.kvTitle} · ${done.version}", style = MonoSmallStyle)
                 OutlinedTextField(
@@ -299,70 +290,14 @@ internal fun PanelInstallerSettings(store: NightLineStore, settings: AppSettings
                     },
                     modifier = Modifier.heightIn(min = NL.touch)
                 ) { Text(L(isFa, "ذخیرهٔ آدرس پنل", "Save the panel URL")) }
-                if (!done.verified) {
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                busy = true; notice = null
-                                val check = installer.verifyPanel(done.panelUrl, done.subscriptionUrl)
-                                result = done.copy(
-                                    verified = check.verified,
-                                    verifyDetail = if (check.verified) "" else check.detail
-                                )
-                                busy = false
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.heightIn(min = NL.touch)
-                    ) { Text(L(isFa, "بررسی دوباره", "Check again")) }
-                }
-                OutlinedButton(
-                    onClick = { clipboard.setText(AnnotatedString(done.subscriptionUrl)) },
-                    modifier = Modifier.heightIn(min = NL.touch)
-                ) { Text(L(isFa, "کپی لینک اشتراک", "Copy subscription link")) }
                 // Explicit only: the subscription URL contains a user token,
                 // so it is stored by the normal subscription store solely
-                // when the user asks, and never shown in logs here. It is
-                // verified answering first: the store records a subscription
-                // before its single sync attempt, so storing a still
-                // propagating panel used to leave a dead entry whose next
-                // click only said "already added". An existing entry for the
-                // same link is refreshed instead, and a transient sync
-                // failure is retried, never duplicated.
+                // when the user asks, and never shown in logs here.
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            busy = true; notice = null
-                            val check = installer.verifyPanel(done.panelUrl, done.subscriptionUrl)
-                            result = done.copy(
-                                verified = check.verified,
-                                verifyDetail = if (check.verified) "" else check.detail
-                            )
-                            if (!check.verified) {
-                                notice = check.detail
-                            } else {
-                                var message = ""
-                                for (tryIndex in 0 until 3) {
-                                    if (tryIndex > 0) delay(4_000)
-                                    val existing = store.subscriptions.value
-                                        .firstOrNull { it.url == done.subscriptionUrl }
-                                    message = if (existing != null) {
-                                        store.refreshSubscription(existing.id)
-                                    } else {
-                                        store.addAndSyncSubscription("NightLine", done.subscriptionUrl)
-                                    }
-                                    if (!message.startsWith("Sync failed")) break
-                                }
-                                // The store text stays in the UI; the log gets
-                                // only which way it went.
-                                val synced = !message.startsWith("Sync failed")
-                                LogBus.log(
-                                    "PanelInstaller",
-                                    if (synced) "panel subscription synced" else "panel subscription sync-failed",
-                                    if (synced) "INFO" else "ERROR"
-                                )
-                                notice = message
-                            }
+                            busy = true
+                            notice = store.addAndSyncSubscription("NightLine", done.subscriptionUrl)
                             busy = false
                         }
                     },

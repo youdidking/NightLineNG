@@ -87,6 +87,10 @@ object BackupCodec {
                 ?: UniversalConfigParser.parsePayload(profile.rawConfig, profile.group).singleOrNull()
             require(parsed != null) { "A profile config is not one valid config this app accepts." }
             profile.copy(
+                psiphonRegion = profile.psiphonRegion?.takeIf {
+                    parsed.kind == ProfileKind.PSIPHON && (it.isEmpty() ||
+                        com.nightline.ng.engines.api.PsiphonSettings.validRegion(it))
+                },
                 kind = parsed.kind,
                 preferredEngine = parsed.preferredEngine,
                 wireGuard = parsed.wireGuard,
@@ -193,6 +197,9 @@ object BackupCodec {
         socksPort = s.socksPort.coerceIn(1024, 65534),
         logLevel = s.logLevel.trim().lowercase().take(20).ifBlank { "warning" },
         realDelayUrl = s.realDelayUrl.trim().take(500),
+        masqueTransport = if (s.masqueTransport.trim().uppercase() == "H2") "H2" else "H3",
+        masqueSni = s.masqueSni.trim().take(255),
+        masqueConnectPort = s.masqueConnectPort.coerceIn(1, 65535),
         panelUrl = s.panelUrl.trim().take(500),
         subscriptionUpdateIntervalHours = s.subscriptionUpdateIntervalHours.coerceIn(0, 24 * 30),
         tunBridge = if (s.tunBridge.trim().uppercase() == "TUN2SOCKS") "TUN2SOCKS" else "HEV",
@@ -222,6 +229,11 @@ object BackupCodec {
      */
     private fun builtInProfile(profile: ProfileConfig): ProfileConfig? {
         val raw = profile.rawConfig.trim()
+        if (profile.kind == ProfileKind.PSIPHON) {
+            requireNotNull(com.nightline.ng.engines.api.PsiphonSettings.parse(raw)) { "Invalid Psiphon profile." }
+            return ProfileConfig(id = profile.id, name = profile.name, rawConfig = raw,
+                kind = ProfileKind.PSIPHON, preferredEngine = EngineType.PSIPHON)
+        }
         Regex("tor://direct(?:\\?exit=([a-z]{2}))?").matchEntire(raw)?.let { match ->
             return profile.copy(
                 kind = ProfileKind.TOR, preferredEngine = EngineType.TOR,

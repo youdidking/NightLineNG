@@ -15,6 +15,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    compileOnly(files("libs/ca.psiphon.aar"))
     implementation(project(":engines:api"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

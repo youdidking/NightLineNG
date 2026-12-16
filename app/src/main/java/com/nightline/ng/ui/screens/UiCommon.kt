@@ -1,6 +1,17 @@
 package com.nightline.ng.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nightline.ng.engines.api.flagHint
+import com.nightline.ng.data.network.NodeAnalyzer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +24,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -35,7 +52,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.theme.MonoStyle
 import com.nightline.ng.core.design.theme.NL
 import com.nightline.ng.engines.api.EngineType
@@ -329,7 +345,7 @@ internal fun IconMenu(
                         text = { Text(entry.label) },
                         enabled = entry.enabled,
                         trailingIcon = if (entry.checked) {
-                            { Icon(NLIcons.Check, contentDescription = null) }
+                            { Icon(Icons.Rounded.Check, contentDescription = null) }
                         } else null,
                         onClick = {
                             open = false
@@ -344,7 +360,7 @@ internal fun IconMenu(
 
 @Composable
 internal fun OverflowMenu(description: String, entries: List<MenuEntry?>) =
-    IconMenu(NLIcons.More, description, entries)
+    IconMenu(Icons.Rounded.MoreVert, description, entries)
 
 /** Page title with its actions on the same line; nothing else in the header. */
 @Composable
@@ -377,20 +393,13 @@ internal fun SectionLabel(text: String) {
 
 /** A settings destination: name, current value, chevron. No description. */
 @Composable
-internal fun NavRow(title: String, value: String? = null, icon: ImageVector? = null, onClick: () -> Unit) {
+internal fun NavRow(title: String, value: String? = null, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(onClick = onClick).padding(vertical = NL.space8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(end = NL.space12)
-            )
-        }
+        leading?.invoke()
         Column(modifier = Modifier.weight(1f).padding(end = NL.space12)) {
             Text(
                 title,
@@ -411,7 +420,7 @@ internal fun NavRow(title: String, value: String? = null, icon: ImageVector? = n
             }
         }
         Icon(
-            NLIcons.Chevron,
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -429,15 +438,42 @@ internal fun SearchField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(placeholder, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(NLIcons.Search, contentDescription = null) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = if (value.isEmpty()) null else {
             {
                 IconButton(onClick = { onValueChange("") }) {
-                    Icon(NLIcons.Close, contentDescription = clearDescription)
+                    Icon(Icons.Rounded.Close, contentDescription = clearDescription)
                 }
             }
         },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+// Imported flag hints are labels only. ExitInfo always uses the live result.
+internal fun profileBadge(profile: ProfileConfig): String =
+    NodeAnalyzer.detectCountryCode(profile).takeIf { flagImage(it) != null }
+        ?: profile.name.flagHint() ?: "--"
+
+@Composable
+internal fun CountryBadge(code: String) {
+    val resource = flagImage(code)
+    Box(Modifier.padding(end = NL.space12).size(44.dp), contentAlignment = Alignment.Center) {
+        if (resource != null) {
+            // Preserve the full artwork, including the hoist and the canton.
+            Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.size(44.dp, 33.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f))) {
+                Image(painterResource(resource), code, contentScale = ContentScale.FillBounds)
+            }
+        } else {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(42.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Public, null, Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+    }
 }

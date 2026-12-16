@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,7 +32,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.components.NLCard
 import com.nightline.ng.core.design.theme.MonoStyle
 import com.nightline.ng.core.design.theme.NL
@@ -74,7 +75,7 @@ internal fun ManualProfileScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    NLIcons.Back,
+                    Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = L(isFa, "بازگشت", "Back")
                 )
             }
@@ -193,7 +194,7 @@ internal fun ManualProfileScreen(
                         secret = true
                     ) { set(fields.copy(password = it)) }
                 }
-                ManualProtocol.SOCKS, ManualProtocol.HTTP -> {
+                ManualProtocol.SOCKS, ManualProtocol.HTTP, ManualProtocol.HTTPS_PROXY -> {
                     ManualField(L(isFa, "نام کاربری (اختیاری)", "Username (optional)"), fields.username) {
                         set(fields.copy(username = it))
                     }
@@ -201,6 +202,13 @@ internal fun ManualProfileScreen(
                         L(isFa, "رمز (اختیاری)", "Password (optional)"), fields.password,
                         secret = true
                     ) { set(fields.copy(password = it)) }
+                }
+                ManualProtocol.ANYTLS -> {
+                    ManualField(L(isFa, "رمز", "Password"), fields.password, secret = true) {
+                        set(fields.copy(password = it))
+                    }
+                    ManualField("SNI", fields.sni) { set(fields.copy(sni = it)) }
+                    ManualField("ALPN", fields.alpn) { set(fields.copy(alpn = it)) }
                 }
                 ManualProtocol.HYSTERIA2 -> {
                     ManualField(

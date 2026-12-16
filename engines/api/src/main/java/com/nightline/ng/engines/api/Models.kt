@@ -23,7 +23,8 @@ enum class EngineType(
     // by upstream's own scripts/build-natives.sh; upstream's app floor is
     // API 26, so the adapter refuses it below that instead of breaking API 24.
     TOR("Tor", "libtor.so"),
-    AETHER("Aether", "libaether.so")
+    AETHER("Aether", "libaether.so"),
+    PSIPHON("Psiphon", "libgojni.so")
 }
 
 @Serializable
@@ -50,7 +51,8 @@ enum class ProfileKind {
     MASQUE,
     AMNEZIAWG,
     TOR,
-    AETHER
+    AETHER,
+    PSIPHON
 }
 
 @Serializable
@@ -134,27 +136,14 @@ data class RuntimeOptions(
     /** UDP on the local SOCKS inbound. */
     val enableUdp: Boolean = true,
     /** Xray sockopt.tcpFastOpen on the proxy outbound. */
-    val tcpFastOpen: Boolean = false,
-    /** Reject UDP/443 (QUIC) in generated Xray/sing-box routing; off preserves UDP. */
-    val blockUdp443: Boolean = false,
-    /** Xray-only second remote DNS server; blank omits it. */
-    val secondaryDnsUrl: String = "",
-    /** Xray DNS disableCache. */
-    val dnsDisableCache: Boolean = false,
-    /** Xray policy level 0; 0 omits the field and keeps the core default. */
-    val xrayHandshakeSeconds: Int = 0,
-    val xrayConnIdleSeconds: Int = 0,
-    /** Xray TCP HTTP-header User-Agent only; blank keeps the existing header. */
-    val httpHeaderUserAgent: String = ""
+    val tcpFastOpen: Boolean = false
 )
 
 /**
  * MASQUE (usque) metadata.
  *
- * Import-only compatibility for an account file the user already holds;
- * Aether is the app's only automatic WARP identity flow. The account itself
- * is NOT rebuilt from these fields: [ProfileConfig.rawConfig] holds the exact
- * JSON file usque registered (private_key, endpoint_v4,
+ * The account itself is NOT rebuilt from these fields: [ProfileConfig.rawConfig]
+ * holds the exact JSON file usque registered (private_key, endpoint_v4,
  * endpoint_pub_key, id, access_token, ipv4, ...) and that file is a secret.
  * The fields below are only what the launcher needs (transport, connect port,
  * keepalive, SNI, IPv6) plus endpoint copies for display/probing. The legacy
@@ -176,11 +165,7 @@ data class MasqueConfig(
     val endpointH2Ipv6: String = "",
     val connectPort: Int = 443,
     val keepaliveSeconds: Int = 30,
-    val enableIpv6: Boolean = false,
-    /** usque -r reconnect delay. */
-    val reconnectSeconds: Int = 1,
-    /** usque --udp-timeout. */
-    val udpTimeoutSeconds: Int = 60
+    val enableIpv6: Boolean = false
 )
 
 @Serializable
@@ -217,10 +202,9 @@ data class TorConfig(
  * --bind, AETHER_MASQUE_HTTP2, -4/-6/--dual,
  * --quick-reconnect/--no-quick-reconnect, --peer for one manual endpoint,
  * --ech (auto or a config), --keepalive, --validate-secs, --reconnect-secs
- * and --no-profile-retry. The engine keeps its own WARP identity in its
- * private working directory, prepared only by the explicit consent-gated
- * AetherIdentity flow in engines/manager; no identity secret is stored in
- * this profile.
+ * and --no-profile-retry. The engine provisions and keeps its own WARP
+ * identity in its private working directory; no identity secret is stored
+ * in this profile.
  *
  * Every field after [fragment] has the default the previous adapter already
  * behaved as, so a stored older profile decodes unchanged: IP version from
@@ -266,23 +250,6 @@ object ProfileOptionRules {
     val AETHER_KEEPALIVE_SECONDS = 0..600
     val AETHER_VALIDATE_SECONDS = 0..300
     val AETHER_RECONNECT_SECONDS = 0..300
-    val MASQUE_MTU = 576..1500
-    val MASQUE_KEEPALIVE_SECONDS = 1..600
-    val MASQUE_RECONNECT_SECONDS = 1..60
-    val MASQUE_UDP_TIMEOUT_SECONDS = 5..600
-
-    /** Strict imported-usque launch options; account endpoints/keys are not altered. */
-    fun normalizedMasque(config: MasqueConfig): MasqueConfig? {
-        val transport = config.transport.trim().uppercase()
-        val sni = config.sni.trim().lowercase()
-        if (transport !in setOf("H2", "H3")) return null
-        if (config.mtu !in MASQUE_MTU || config.connectPort !in 1..65535) return null
-        if (config.keepaliveSeconds !in MASQUE_KEEPALIVE_SECONDS) return null
-        if (config.reconnectSeconds !in MASQUE_RECONNECT_SECONDS) return null
-        if (config.udpTimeoutSeconds !in MASQUE_UDP_TIMEOUT_SECONDS) return null
-        if (sni.isNotEmpty() && !Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+").matches(sni)) return null
-        return config.copy(transport = transport, sni = sni, privateKey = "")
-    }
 
 
     /**
@@ -376,7 +343,9 @@ data class ProfileConfig(
     val failureCount: Int = 0,
     val lastTestedMillis: Long? = null,
     val pinned: Boolean = false,
-    val chainProfileId: String? = null
+    val chainProfileId: String? = null,
+    // null honors the imported default, "" requests automatic selection.
+    val psiphonRegion: String? = null
 )
 
 interface VpnEngine {
@@ -437,8 +406,10 @@ object NightLineBase64 {
     fun decode(value: String): ByteArray? {
         val clean = value.trimEnd('=')
         if (clean.isEmpty() || clean.length % 4 == 1) return null
-        if (value.length - clean.length > 2) return null
-        val out = ArrayList<Byte>(clean.length * 3 / 4 + 3)
+        val padding = value.length - clean.length
+        if (padding > 2 || (padding > 0 && value.length % 4 != 0)) return null
+        val out = ByteArray(clean.length * 3 / 4)
+        var count = 0
         var buffer = 0
         var bits = 0
         for (c in clean) {
@@ -448,13 +419,13 @@ object NightLineBase64 {
             bits += 6
             if (bits >= 8) {
                 bits -= 8
-                out.add((buffer shr bits).toByte())
+                out[count++] = (buffer shr bits).toByte()
                 buffer = buffer and ((1 shl bits) - 1)
             }
         }
         // Leftover bits must be zero padding, not data the sender truncated.
         if (buffer != 0) return null
-        return ByteArray(out.size) { out[it] }
+        return out
     }
 
     fun encode(bytes: ByteArray, urlSafe: Boolean = false, padding: Boolean = true): String {

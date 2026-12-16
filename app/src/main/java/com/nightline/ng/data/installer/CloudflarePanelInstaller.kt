@@ -1,7 +1,6 @@
 package com.nightline.ng.data.installer
 
 import android.content.Context
-import com.nightline.ng.engines.api.LogBus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -51,26 +50,16 @@ class CloudflarePanelInstaller(private val context: Context) {
     data class Result(
         val panelUrl: String,
         val adminPassword: String,
-        /** Extra vs upstream: the panel's own /sub/<subToken>?format=b64 link. */
+        /** Extra vs upstream, which returns no subscription: /sub/<subToken>. */
         val subscriptionUrl: String,
         val scriptName: String,
         val kvTitle: String,
         val version: String,
-        /** True only when /health and the real subscription both answered. */
-        val verified: Boolean,
-        /** Short status code when not verified; never a URL or a secret. */
-        val verifyDetail: String = ""
+        /** False = Cloudflare accepted everything, /health not answering yet. */
+        val verified: Boolean
     )
 
-    data class Verification(val verified: Boolean, val detail: String)
-
-    /**
-     * [message] is for the UI only and may quote Cloudflare's own error
-     * text; [logCode] is a fixed literal (plus an HTTP status where there
-     * is one) and is the only part that may reach the persistent log.
-     */
-    class InstallException(message: String, val logCode: String = "install-error") :
-        Exception(message)
+    class InstallException(message: String) : Exception(message)
 
     /**
      * One install attempt, generated once and reused by every retry in the
@@ -100,7 +89,7 @@ class CloudflarePanelInstaller(private val context: Context) {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
@@ -121,46 +110,17 @@ class CloudflarePanelInstaller(private val context: Context) {
      * the UI must say the list may be truncated if it comes back full.
      */
     suspend fun loadAccounts(token: String): List<Account> = withContext(Dispatchers.IO) {
-        try {
-            val result = cf(token, "/accounts?per_page=50") as? JsonArray
-                ?: throw InstallException("Cloudflare returned no account list.", "accounts-no-list")
-            result.mapNotNull { element ->
-                val obj = element as? JsonObject ?: return@mapNotNull null
-                val id = obj.string("id")?.takeIf { Regex("^[a-f0-9]{32}$").matches(it) }
-                    ?: return@mapNotNull null
-                Account(id, obj.string("name").orEmpty().ifBlank { id })
-            }.ifEmpty { throw InstallException("This token cannot see any Cloudflare account.", "accounts-none") }
-        } catch (e: InstallException) {
-            LogBus.log("PanelInstaller", "accounts failed code=${e.logCode}", "ERROR")
-            throw e
-        }
+        val result = cf(token, "/accounts?per_page=50") as? JsonArray
+            ?: throw InstallException("Cloudflare returned no account list.")
+        result.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj.string("id")?.takeIf { Regex("^[a-f0-9]{32}$").matches(it) }
+                ?: return@mapNotNull null
+            Account(id, obj.string("name").orEmpty().ifBlank { id })
+        }.ifEmpty { throw InstallException("This token cannot see any Cloudflare account.") }
     }
 
     suspend fun install(
-        token: String,
-        account: Account,
-        attempt: Attempt,
-        onProgress: (Progress) -> Unit
-    ): Result {
-        // No token, password or subscription link
-        // ever reaches the persistent log (LogBus redacts again anyway).
-        LogBus.log("PanelInstaller", "install started target=${attempt.target}")
-        return try {
-            installAttempt(token, account, attempt, onProgress).also {
-                LogBus.log(
-                    "PanelInstaller",
-                    "install published target=${attempt.target} verified=${it.verified} ${it.verifyDetail}".trim()
-                )
-            }
-        } catch (e: InstallException) {
-            // Fixed code only: the UI message may quote Cloudflare text
-            // and never belongs in a persistent log.
-            LogBus.log("PanelInstaller", "install failed target=${attempt.target} code=${e.logCode}", "ERROR")
-            throw e
-        }
-    }
-
-    private suspend fun installAttempt(
         token: String,
         account: Account,
         attempt: Attempt,
@@ -184,7 +144,7 @@ class CloudflarePanelInstaller(private val context: Context) {
             ) as? JsonObject)?.string("subdomain")
         }
         if (subdomain == null || !Regex("^[a-z0-9-]+$").matches(subdomain)) {
-            throw InstallException("workers.dev is not available on this account; check it in the dashboard.", "workers-subdomain-unavailable")
+            throw InstallException("workers.dev is not available on this account; check it in the dashboard.")
         }
         }
         onProgress(Progress(Step.ACCOUNT, 14, done = true))
@@ -201,7 +161,7 @@ class CloudflarePanelInstaller(private val context: Context) {
             when {
                 existing != null && attempt.kvAttempted -> existing.first
                 existing != null -> throw InstallException(
-                    "A KV namespace named ${attempt.kvTitle} already exists and was not created by this attempt; not touching it.", "kv-name-taken"
+                    "A KV namespace named ${attempt.kvTitle} already exists and was not created by this attempt; not touching it."
                 )
                 else -> {
                     attempt.kvAttempted = true
@@ -209,7 +169,7 @@ class CloudflarePanelInstaller(private val context: Context) {
                         token, "/accounts/$accountId/storage/kv/namespaces", method = "POST",
                         body = jsonBody(buildJsonObject { put("title", attempt.kvTitle) })
                     ) as? JsonObject)?.string("id")
-                        ?: throw InstallException("Cloudflare did not return a KV namespace id.", "kv-id-missing")
+                        ?: throw InstallException("Cloudflare did not return a KV namespace id.")
                 }
             }
         }.also { attempt.namespaceId = it }
@@ -226,11 +186,9 @@ class CloudflarePanelInstaller(private val context: Context) {
                 token, statePath, method = "PUT",
                 body = attempt.seed.stateJson.toRequestBody("text/plain; charset=utf-8".toMediaType())
             )
-            // Retry after a lost response, including a seed the panel has
-            // already rewritten itself; a foreign state is still refused.
-            NightLineInitialState.isOwnState(current, attempt.seed) -> Unit
+            current == attempt.seed.stateJson -> Unit // retry after a lost response
             else -> throw InstallException(
-                "That KV namespace already holds a different panel state; refusing to overwrite it.", "kv-foreign-state"
+                "That KV namespace already holds a different panel state; refusing to overwrite it."
             )
         }
         onProgress(Progress(Step.SECURITY, 50, done = true))
@@ -245,7 +203,7 @@ class CloudflarePanelInstaller(private val context: Context) {
                 val scripts = cf(token, "/accounts/$accountId/workers/scripts") as? JsonArray
                 if (scripts?.any { (it as? JsonObject)?.string("id") == attempt.script } == true) {
                     throw InstallException(
-                        "A Worker named ${attempt.script} already exists and was not created by this attempt; not overwriting it.", "worker-name-taken"
+                        "A Worker named ${attempt.script} already exists and was not created by this attempt; not overwriting it."
                     )
                 }
             }
@@ -283,115 +241,38 @@ class CloudflarePanelInstaller(private val context: Context) {
             "https://${attempt.script}.$subdomain.workers.dev"
         }
 
-        // 7. Wait for the panel to really answer, subscription included.
-        //    Upstream probes /health three times in about a second and
-        //    hands over no subscription; doing that here was the reported
-        //    "Sync failed: HTTP ..." bug. A fresh workers.dev/pages.dev
-        //    name and an eventually consistent KV seed (Cloudflare: up to
-        //    60 s or more) routinely need longer, the panel caches an
-        //    uninitialized fallback in the isolate for 15 s
-        //    (src/storage.js CACHE_TTL_MS), and until the seed is visible
-        //    /sub/... is a 404 because there are no users yet. So poll the
-        //    real subscription (that route force-refreshes KV) and then
-        //    /health, for minutes, and report the last status code.
+        // 7. Verify like upstream: 3 tries, and an unanswered /health is a
+        //    "wait for KV/DNS" result, not a failed install to repeat.
         onProgress(Progress(Step.VERIFY, 90))
-        val subscriptionUrl =
-            PanelVerification.subscriptionUrl(origin, attempt.seed.subscriptionToken)
-        val verification = pollPanel(origin, subscriptionUrl, VERIFY_WAIT_MS) { fraction ->
-            onProgress(Progress(Step.VERIFY, 90 + (fraction * 9).toInt().coerceIn(0, 9)))
+        var verified = false
+        for (tryIndex in 0 until 3) {
+            verified = runCatching {
+                val request = Request.Builder()
+                    .url("$origin/health?_install=${randomHex(8)}")
+                    .header("Cache-Control", "no-store").build()
+                http.newBuilder().callTimeout(3500, TimeUnit.MILLISECONDS).build()
+                    .newCall(request).execute().use { response ->
+                        val health = Json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
+                        response.isSuccessful &&
+                            (health?.get("ok") as? JsonPrimitive)?.content == "true" &&
+                            health?.string("version") == PANEL_VERSION &&
+                            (health?.get("initialized") as? JsonPrimitive)?.content == "true"
+                    }
+            }.getOrDefault(false)
+            if (verified) break
+            if (tryIndex < 2) delay(700)
         }
         onProgress(Progress(Step.VERIFY, 100, done = true))
 
         Result(
             panelUrl = "$origin/panel",
             adminPassword = attempt.seed.adminPassword,
-            subscriptionUrl = subscriptionUrl,
+            subscriptionUrl = "$origin/sub/${attempt.seed.subscriptionToken}",
             scriptName = attempt.script,
             kvTitle = attempt.kvTitle,
             version = PANEL_VERSION,
-            verified = verification.verified,
-            verifyDetail = if (verification.verified) "" else verification.detail
+            verified = verified
         )
-    }
-
-    /**
-     * Re-check an installed panel without reinstalling or touching
-     * Cloudflare: the same subscription-then-health poll, used by the
-     * screen's recheck button and before a subscription is stored, so a
-     * still-propagating panel never becomes a dead stored subscription.
-     */
-    suspend fun verifyPanel(
-        panelUrl: String,
-        subscriptionUrl: String,
-        waitMillis: Long = RECHECK_WAIT_MS
-    ): Verification = withContext(Dispatchers.IO) {
-        val origin = panelUrl.removeSuffix("/panel").trimEnd('/')
-        pollPanel(origin, subscriptionUrl, waitMillis, null).also {
-            LogBus.log("PanelInstaller", "panel recheck verified=${it.verified} ${it.detail}".trim())
-        }
-    }
-
-    private suspend fun pollPanel(
-        origin: String,
-        subscriptionUrl: String,
-        waitMillis: Long,
-        onFraction: ((Double) -> Unit)?
-    ): Verification {
-        val started = System.nanoTime()
-        var detail = "no answer"
-        var rounds = 0
-        while (true) {
-            rounds++
-            // Subscription first: it force-refreshes KV in the panel, so it
-            // sees the seed as soon as the edge does, while /health can
-            // still be serving the isolate's cached uninitialized state.
-            val separator = if ('?' in subscriptionUrl) "&" else "?"
-            val subscription = probe("$subscriptionUrl${separator}_install=${randomHex(8)}", "subscription") {
-                PanelVerification.checkSubscription(it.first, it.second)
-            }
-            detail = subscription.detail
-            if (subscription.ready) {
-                val health = probe("$origin/health?_install=${randomHex(8)}", "health") {
-                    PanelVerification.checkHealth(it.first, it.second, PANEL_VERSION)
-                }
-                if (health.ready) return Verification(true, "rounds=$rounds")
-                detail = health.detail
-            }
-            val elapsed = (System.nanoTime() - started) / 1_000_000
-            if (elapsed >= waitMillis) break
-            onFraction?.invoke(elapsed.toDouble() / waitMillis)
-            delay(minOf(VERIFY_INTERVAL_MS, waitMillis - elapsed))
-        }
-        return Verification(false, "$detail · rounds=$rounds")
-    }
-
-    /** One GET against the panel itself; network failure is a status, not a throw. */
-    private fun probe(
-        url: String,
-        label: String,
-        check: (Pair<Int, String>) -> PanelVerification.Probe
-    ): PanelVerification.Probe {
-        val request = Request.Builder()
-            .url(url)
-            .header("Cache-Control", "no-store")
-            .header("User-Agent", "NightLineNG/1.0.0")
-            .build()
-        return try {
-            http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
-                .newCall(request).execute().use { response ->
-                    val body = response.body
-                    if (body != null && body.contentLength() > 4_000_000L) {
-                        PanelVerification.Probe(false, "$label too large")
-                    } else {
-                        check(response.code to body?.string().orEmpty())
-                    }
-                }
-        } catch (e: IOException) {
-            // DNS not propagated, TLS or a filtered workers.dev/pages.dev
-            // name all land here; the class name is the honest detail and
-            // carries no host or token (exception messages can).
-            PanelVerification.Probe(false, "$label ${e.javaClass.simpleName}")
-        }
     }
 
     /**
@@ -417,7 +298,7 @@ class CloudflarePanelInstaller(private val context: Context) {
         var project = cf(token, projectPath, allowMissing = true) as? JsonObject
         if (project != null && !attempt.projectAttempted) {
             throw InstallException(
-                "A Pages project named ${attempt.script} already exists and was not created by this attempt; not touching it.", "pages-name-taken"
+                "A Pages project named ${attempt.script} already exists and was not created by this attempt; not touching it."
             )
         }
         if (project != null) {
@@ -429,7 +310,7 @@ class CloudflarePanelInstaller(private val context: Context) {
                 ?.get("KV") as? JsonObject
             if (bound?.string("namespace_id") != namespaceId) {
                 throw InstallException(
-                    "Pages project ${attempt.script} exists but is not bound to this attempt's KV; check it in the dashboard.", "pages-kv-mismatch"
+                    "Pages project ${attempt.script} exists but is not bound to this attempt's KV; check it in the dashboard."
                 )
             }
         } else {
@@ -456,7 +337,7 @@ class CloudflarePanelInstaller(private val context: Context) {
                 })
             ) as? JsonObject
             if (project?.string("name") != attempt.script) {
-                throw InstallException("Cloudflare did not confirm the Pages project name.", "pages-name-unconfirmed")
+                throw InstallException("Cloudflare did not confirm the Pages project name.")
             }
         }
         val host = project?.string("subdomain")?.takeIf {
@@ -477,18 +358,16 @@ class CloudflarePanelInstaller(private val context: Context) {
             as? JsonObject
         val deploymentId = deployment?.string("id")?.takeIf {
             Regex("^[a-zA-Z0-9-]{1,100}$").matches(it)
-        } ?: throw InstallException("Cloudflare did not return a Pages deployment id.", "pages-deployment-id-missing")
-        // A Pages deployment can sit in initialize/build well past the
-        // upstream 10 x 1.5 s; the verify poll after this is the backstop.
-        for (tryIndex in 0 until 30) {
+        } ?: throw InstallException("Cloudflare did not return a Pages deployment id.")
+        for (tryIndex in 0 until 10) {
             val stage = deployment?.get("latest_stage") as? JsonObject
             val status = stage?.string("status")
             if (status == "failure" || status == "canceled") {
-                throw InstallException("Pages deployment failed; check the project log in the dashboard. Retry redeploys the same project.", "pages-deployment-failed")
+                throw InstallException("Pages deployment failed; check the project log in the dashboard. Retry redeploys the same project.")
             }
             if (stage?.string("name") == "deploy" && status == "success") break
-            if (tryIndex == 29) break // still pending: the verify poll decides
-            delay(3000)
+            if (tryIndex == 9) break // still pending: /health decides, as upstream
+            delay(1500)
             deployment = cf(token, "$projectPath/deployments/$deploymentId") as? JsonObject
         }
         onProgress(Progress(Step.PUBLISH, 87, done = true))
@@ -509,15 +388,15 @@ class CloudflarePanelInstaller(private val context: Context) {
         val bytes = try {
             context.assets.open(BUNDLE_ASSET).use { it.readBytes() }
         } catch (e: IOException) {
-            throw InstallException("This build does not contain the NightLine panel bundle ($BUNDLE_ASSET).", "bundle-missing")
+            throw InstallException("This build does not contain the NightLine panel bundle ($BUNDLE_ASSET).")
         }
         if (bytes.size !in 1_000..8 * 1024 * 1024) {
-            throw InstallException("Bundled panel file has an implausible size; not installing it.", "bundle-size")
+            throw InstallException("Bundled panel file has an implausible size; not installing it.")
         }
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         if (hash != BUNDLE_SHA256) {
-            throw InstallException("Bundled panel file does not match its pinned SHA-256; not installing it.", "bundle-hash")
+            throw InstallException("Bundled panel file does not match its pinned SHA-256; not installing it.")
         }
         return bytes
     }
@@ -539,7 +418,7 @@ class CloudflarePanelInstaller(private val context: Context) {
         if (allowMissing && status == 404) return null
         val data = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
         if (status !in 200..299 || (data?.get("success") as? JsonPrimitive)?.content != "true") {
-            throw InstallException(cloudflareError(token, status, data), "cloudflare-http-$status")
+            throw InstallException(cloudflareError(token, status, data))
         }
         return data?.get("result")
     }
@@ -550,7 +429,7 @@ class CloudflarePanelInstaller(private val context: Context) {
         if (status == 404) return null
         if (status !in 200..299) {
             val data = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            throw InstallException(cloudflareError(token, status, data), "cloudflare-http-$status")
+            throw InstallException(cloudflareError(token, status, data))
         }
         return text
     }
@@ -562,25 +441,14 @@ class CloudflarePanelInstaller(private val context: Context) {
             .header("Accept", "application/json")
             .method(method, body)
             .build()
-        // Reads only may repeat: a lost write response may still have
-        // created the resource, and the attempt-level retry is the
-        // idempotent path for those. 429 always stops, it is never looped on.
-        val tries = if (method == "GET") 3 else 1
-        var last: IOException? = null
-        for (tryIndex in 0 until tries) {
-            if (tryIndex > 0) Thread.sleep(1_000L * tryIndex)
-            try {
-                val answer = http.newCall(request).execute()
-                    .use { it.code to it.body?.string().orEmpty() }
-                if (answer.first !in listOf(502, 503, 504) || tryIndex == tries - 1) return answer
-            } catch (e: IOException) {
-                last = e
-            }
+        return try {
+            http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+        } catch (e: IOException) {
+            // No automatic retry here: a lost response may still have
+            // created the resource, and the attempt-level retry is the
+            // idempotent path. 429 likewise stops, it is never looped on.
+            throw InstallException("Could not reach the Cloudflare API (${e.javaClass.simpleName}). Retry reuses the same names.")
         }
-        throw InstallException(
-            "Could not reach the Cloudflare API (${last?.javaClass?.simpleName ?: "IOException"}). Retry reuses the same names.",
-            "cloudflare-network"
-        )
     }
 
     private fun cloudflareError(token: String, status: Int, data: JsonObject?): String {
@@ -609,12 +477,6 @@ class CloudflarePanelInstaller(private val context: Context) {
         const val BUNDLE_SHA256 = "0b3705aa2b7c693ada92265bf31c0867e8f91c39d2a318f622951d33d52a493f"
         const val BUNDLE_ASSET = "nightline/worker-single-file.js"
         private const val COMPATIBILITY_DATE = "2026-04-01"
-
-        // KV propagation is up to 60 s or more and a new workers.dev or
-        // pages.dev name can take longer; three quick probes proved nothing.
-        private const val VERIFY_WAIT_MS = 180_000L
-        private const val RECHECK_WAIT_MS = 120_000L
-        private const val VERIFY_INTERVAL_MS = 4_000L
 
         /** Exact template the user supplied; permissions must not grow. */
         const val TOKEN_TEMPLATE_URL =

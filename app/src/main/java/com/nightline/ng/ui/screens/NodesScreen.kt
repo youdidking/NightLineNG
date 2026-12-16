@@ -1,5 +1,7 @@
 package com.nightline.ng.ui.screens
 
+import com.nightline.ng.engines.api.label
+import com.nightline.ng.engines.api.displayLabel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +18,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -42,10 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.components.NLCard
 import com.nightline.ng.core.design.components.PingChip
-import com.nightline.ng.core.design.theme.LocalReducedMotion
 import com.nightline.ng.core.design.theme.LocalStatusColors
 import com.nightline.ng.core.design.theme.MonoSmallStyle
 import com.nightline.ng.core.design.theme.MonoStyle
@@ -55,7 +60,6 @@ import com.nightline.ng.data.network.NodeAnalyzer
 import com.nightline.ng.data.parser.UniversalConfigParser
 import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.ProfileConfig
-import com.nightline.ng.engines.api.ProfileKind
 import com.nightline.ng.engines.manager.MultiCoreEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,7 +97,6 @@ fun NodesScreen(
     var editId by remember { mutableStateOf<String?>(null) }
     var chainId by remember { mutableStateOf<String?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
-    var variantsId by remember { mutableStateOf<String?>(null) }
     var showExport by remember { mutableStateOf(false) }
     var confirmDuplicates by remember { mutableStateOf(false) }
     // QR/file text is untrusted: parsed and previewed by name/engine only,
@@ -158,7 +161,7 @@ fun NodesScreen(
             (q.isEmpty() || profile.name.lowercase().contains(q) ||
                 profile.group.lowercase().contains(q) ||
                 profile.preferredEngine.displayName.lowercase().contains(q) ||
-                NodeAnalyzer.detectCountryCode(profile).lowercase().contains(q))
+                profileBadge(profile).lowercase().contains(q))
     }
     val visible = when (sortMode) {
         "NAME" -> filtered.sortedWith(
@@ -179,7 +182,7 @@ fun NodesScreen(
         busy = true
         banner = L(isFa, "پینگ TCP…", "TCP ping…")
         scope.launch {
-            NodeAnalyzer.measureTcpPings(visible) { id, ms ->
+            NodeAnalyzer.measureTcpPings(visible, concurrency = 8) { id, ms ->
                 store.updateProfilePing(id, ms)
             }
             busy = false
@@ -256,7 +259,7 @@ fun NodesScreen(
     ) {
         PageHeader(L(isFa, "نودها", "Nodes")) {
             IconMenu(
-                icon = NLIcons.Add,
+                icon = Icons.Rounded.Add,
                 description = L(isFa, "افزودن نود", "Add node"),
                 entries = listOf(
                     MenuEntry(L(isFa, "کلیپ‌بورد", "Clipboard")) {
@@ -335,7 +338,7 @@ fun NodesScreen(
                     FilterChip(
                         selected = activeGroup == name,
                         onClick = { group = name },
-                        label = { Text(name, maxLines = 1, softWrap = false) }
+                        label = { Text(name.displayLabel(), maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -359,7 +362,7 @@ fun NodesScreen(
                 } else if (!busy) {
                     IconButton(onClick = { banner = null }) {
                         Icon(
-                            NLIcons.Close,
+                            Icons.Rounded.Close,
                             contentDescription = L(isFa, "بستن", "Close"),
                             modifier = Modifier.size(20.dp)
                         )
@@ -402,30 +405,16 @@ fun NodesScreen(
                 items(visible, key = { it.id }) { profile ->
                     val selected = profile.id == selectedProfileId
                     val chainError = store.chainError(profile.id)
-                    NLCard(
-                        modifier = if (LocalReducedMotion.current) Modifier
-                        else Modifier.animateItem(),
-                        onClick = { store.selectProfile(profile.id) }
-                    ) {
+                    NLCard(onClick = { store.selectProfile(profile.id) }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.padding(end = NL.space12)
-                            ) {
-                                Text(
-                                    NodeAnalyzer.detectCountryCode(profile),
-                                    style = MonoSmallStyle,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                            CountryBadge(profileBadge(profile))
                             Column(modifier = Modifier.weight(1f).padding(end = NL.space8)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        profile.name,
+                                        profile.label,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
                                         softWrap = false,
@@ -434,7 +423,7 @@ fun NodesScreen(
                                     )
                                     if (profile.pinned) {
                                         Icon(
-                                            NLIcons.Pin,
+                                            Icons.Rounded.PushPin,
                                             contentDescription = L(isFa, "پین", "Pinned"),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(start = 6.dp).size(16.dp)
@@ -442,7 +431,7 @@ fun NodesScreen(
                                     }
                                 }
                                 Text(
-                                    "${profile.preferredEngine.displayName} · ${profile.group}",
+                                    "${profile.preferredEngine.displayName} · ${profile.group.displayLabel()}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -452,7 +441,7 @@ fun NodesScreen(
                                 if (profile.chainProfileId != null) {
                                     Text(
                                         L(isFa, "زنجیره: ", "Chain: ") +
-                                            (profiles.find { it.id == profile.chainProfileId }?.name
+                                            (profiles.find { it.id == profile.chainProfileId }?.label
                                                 ?: "--"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -465,14 +454,14 @@ fun NodesScreen(
                             PingChip(ms = profile.lastPingMs)
                             if (selected) {
                                 Icon(
-                                    NLIcons.Selected,
+                                    Icons.Rounded.CheckCircle,
                                     contentDescription = L(isFa, "انتخاب‌شده", "Selected"),
                                     tint = LocalStatusColors.current.success,
                                     modifier = Modifier.padding(start = 6.dp)
                                 )
                             }
                             OverflowMenu(
-                                description = profile.name,
+                                description = profile.label,
                                 entries = listOf(
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")
@@ -482,13 +471,6 @@ fun NodesScreen(
                                         editId = profile.id
                                     },
                                     MenuEntry(L(isFa, "زنجیره", "Chain")) { chainId = profile.id },
-                                    if (profile.kind == ProfileKind.MASQUE &&
-                                        profile.masqueConfig != null
-                                    ) {
-                                        MenuEntry(L(isFa, "نسخه‌های MASQUE", "MASQUE variants")) {
-                                            variantsId = profile.id
-                                        }
-                                    } else null,
                                     null,
                                     MenuEntry(L(isFa, "حذف", "Delete")) { deleteId = profile.id }
                                 )
@@ -561,7 +543,7 @@ fun NodesScreen(
                         )
                         parsed.take(10).forEach { profile ->
                             Text(
-                                "${profile.name} · ${profile.preferredEngine.displayName}",
+                                "${profile.label} · ${profile.preferredEngine.displayName}",
                                 style = MonoSmallStyle,
                                 maxLines = 1,
                                 softWrap = false,
@@ -678,7 +660,7 @@ fun NodesScreen(
                     verticalArrangement = Arrangement.spacedBy(NL.space4)
                 ) {
                     Text(
-                        chaining.name,
+                        chaining.label,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         softWrap = false,
@@ -701,7 +683,7 @@ fun NodesScreen(
                         ) {
                             Text(
                                 (if (chaining.chainProfileId == hop.id) L(isFa, "انتخاب‌شده · ", "Selected · ") else "") +
-                                    "${hop.name} · ${hop.preferredEngine.displayName}",
+                                    "${hop.label} · ${hop.preferredEngine.displayName}",
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -716,39 +698,12 @@ fun NodesScreen(
         )
     }
 
-    val variantSource = profiles.find { it.id == variantsId }
-    if (variantSource != null) {
-        MasqueVariantsDialog(
-            source = variantSource,
-            isFa = isFa,
-            onDismiss = { variantsId = null },
-            onBuilt = { built ->
-                built.forEach { store.addProfile(it) }
-                // Counted back from the store, never assumed: a variant the
-                // store folded into an existing profile is reported as such.
-                val stored = built.count { candidate ->
-                    store.profiles.value.any { it.id == candidate.id }
-                }
-                banner = if (stored == built.size) {
-                    L(isFa, "$stored پروفایل MASQUE ذخیره شد.", "Saved $stored MASQUE profile(s).")
-                } else {
-                    L(
-                        isFa,
-                        "از ${built.size} نسخه فقط $stored ذخیره شد.",
-                        "Only $stored of ${built.size} variants were stored."
-                    )
-                }
-                variantsId = null
-            }
-        )
-    }
-
     val deleting = profiles.find { it.id == deleteId }
     if (deleting != null) {
         AlertDialog(
             onDismissRequest = { deleteId = null },
             title = { Text(L(isFa, "حذف نود", "Delete node")) },
-            text = { Text(deleting.name, style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(deleting.label, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     store.deleteProfile(deleting.id)

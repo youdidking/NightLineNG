@@ -139,20 +139,22 @@ class NightLineStore(context: Context) {
         }
         // The manager and compiler build both dialerProxy (Xray) and detour
         // (sing-box URI); a WireGuard endpoint has no verified detour.
-        if (profile.preferredEngine != EngineType.XRAY && profile.preferredEngine != EngineType.SINGBOX) {
-            return "Chains are supported for Xray and sing-box URI profiles only."
+        if (hop.preferredEngine == EngineType.PSIPHON) return "Psiphon must be the exit."
+        if (profile.preferredEngine !in setOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.PSIPHON)) {
+            return "Choose Xray, sing-box URI or Psiphon as the exit."
         }
         if (profile.wireGuard != null || profile.kind == ProfileKind.WIREGUARD ||
             profile.kind == ProfileKind.AMNEZIAWG
         ) {
             return "A WireGuard or AmneziaWG profile cannot be the main profile of a chain."
         }
-        if (profile.rawConfig.trim().startsWith("{")) {
+        if (profile.preferredEngine != EngineType.PSIPHON && profile.rawConfig.trim().startsWith("{")) {
             return "A chain cannot be added to a raw JSON config, which is used exactly as supplied."
         }
         if (hop.rawConfig.trim().startsWith("{") && hop.preferredEngine != EngineType.MASQUE && hop.wireGuard == null) {
             return "The chain hop cannot be a raw JSON config: its local SOCKS port is not ours to set."
         }
+        if (hop.chainProfileId != null) return "Only one chain hop is supported."
         var next: ProfileConfig? = hop
         val seen = mutableSetOf(profile.id)
         while (next != null) {
@@ -162,14 +164,25 @@ class NightLineStore(context: Context) {
         return null
     }
 
+    fun setPsiphonRegion(id: String, code: String): Boolean = synchronized(lock) {
+        if (code.isNotEmpty() && !com.nightline.ng.engines.api.PsiphonSettings.validRegion(code)) return@synchronized false
+        val profile = _profiles.value.find { it.id == id && it.kind == ProfileKind.PSIPHON }
+            ?: return@synchronized false
+        val next = profile.copy(psiphonRegion = code)
+        applyProfiles(_profiles.value.map { if (it.id == id) next else it })
+        next in _profiles.value
+    }
+
     /** Sets or clears the chain hop; returns the error instead of storing a broken chain. */
     fun setChainProfile(id: String, chainProfileId: String?): String? = synchronized(lock) {
         val profile = _profiles.value.find { it.id == id } ?: return@synchronized "Profile not found."
+        if (chainProfileId != null && _profiles.value.any { it.chainProfileId == id })
+            return@synchronized "This profile is already a chain hop."
         val candidate = _profiles.value.map { if (it.id == id) it.copy(chainProfileId = chainProfileId) else it }
         val error = if (chainProfileId == null) null else chainErrorIn(candidate, profile.id)
         if (error != null) return@synchronized error
         applyProfiles(candidate)
-        null
+        if (_profiles.value == candidate) null else "Could not save the chain."
     }
 
     /** Raw configs for share/export, one per block; secrets, so only on explicit user action. */
@@ -177,7 +190,7 @@ class NightLineStore(context: Context) {
         _profiles.value.filter { group == null || it.group == group }
             .filter {
                 includeSecrets ||
-                    it.kind != ProfileKind.MASQUE
+                    (it.kind != ProfileKind.MASQUE && it.kind != ProfileKind.PSIPHON)
             }
             .joinToString("\n") { it.rawConfig.trim() }
 
@@ -221,7 +234,7 @@ class NightLineStore(context: Context) {
         val raw = profile.rawConfig.trim().lowercase()
         val udpOnly = profile.kind == ProfileKind.WIREGUARD || profile.kind == ProfileKind.MASQUE ||
             profile.kind == ProfileKind.AMNEZIAWG ||
-            profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||
+            profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER || profile.kind == ProfileKind.PSIPHON ||
             raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
         if (!udpOnly) recordTestResult(id, pingMs)
     }
@@ -652,11 +665,8 @@ class NightLineStore(context: Context) {
                     }
                     val target = File(rulesDir, fileName)
                     if (!temp.renameTo(target)) {
-                        if (target.exists()) target.delete()
-                        if (!temp.renameTo(target)) {
-                            temp.delete()
-                            throw IllegalStateException("Could not install rule file")
-                        }
+                        temp.delete()
+                        throw IllegalStateException("Could not install rule file")
                     }
                     "Updated $fileName ($total bytes, SHA-256 verified)."
                 }
@@ -667,17 +677,14 @@ class NightLineStore(context: Context) {
 
     /**
      * Same group plus the same config text is the same node, whatever its
-     * name. Aether is one exception: its marker only carries the original
+     * name. Aether is the one exception: its marker only carries the original
      * five options, so two profiles that differ in IP version, endpoint, ECH
-     * or seconds must not collapse into one. Imported MASQUE variants are
-     * the other: they share the account JSON and differ only in their typed
-     * transport, port, SNI and timing options. The key is in memory only
+     * or seconds must not collapse into one. The key is in memory only
      * and is never logged.
      */
     private fun duplicateKey(profile: ProfileConfig): String =
         profile.group.trim().lowercase() + "\n" + profile.rawConfig.trim() +
-            if (profile.kind == ProfileKind.AETHER) "\n" + profile.aether.toString() else "" +
-            if (profile.masqueConfig != null) "\n" + profile.masqueConfig.toString() else ""
+            if (profile.kind == ProfileKind.AETHER) "\n" + profile.aether.toString() else ""
 
     private fun applyProfiles(list: List<ProfileConfig>, preferredSelectedId: String? = _selectedProfileId.value) {
         if (!writeAtomically(profilesFile, json.encodeToString(list))) return
@@ -701,7 +708,7 @@ class NightLineStore(context: Context) {
      */
     private fun scheduleCountryEnrichment(profiles: List<ProfileConfig>) {
         val targets = synchronized(countryAttempted) {
-            profiles.filter { it.countryCode.isNullOrBlank() }
+            profiles.filter { it.countryCode.isNullOrBlank() && it.kind != ProfileKind.PSIPHON }
                 .filter { countryAttempted.add(it.id + "\n" + it.rawConfig.hashCode()) }
         }
         if (targets.isEmpty()) return
@@ -752,14 +759,8 @@ class NightLineStore(context: Context) {
             runCatching { out.fd.sync() }
         }
         if (!temp.renameTo(target)) {
-            if (target.exists() && !target.delete()) {
-                temp.delete()
-                return@runCatching false
-            }
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                return@runCatching false
-            }
+            temp.delete()
+            return@runCatching false
         }
         true
     }.getOrDefault(false)

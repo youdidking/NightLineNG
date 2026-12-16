@@ -1,5 +1,6 @@
 package com.nightline.ng.ui.screens
 
+import com.nightline.ng.engines.api.label
 import com.nightline.ng.data.network.AutoSelectPolicy
 import com.nightline.ng.data.network.NodeAnalyzer
 import com.nightline.ng.data.store.NightLineStore
@@ -107,7 +108,7 @@ internal suspend fun runAutoSelect(
         )
     }
     return AutoSelectOutcome(
-        selectedName = store.profiles.value.find { it.id == winner.id }?.name ?: winner.name,
+        selectedName = store.profiles.value.find { it.id == winner.id }?.label ?: winner.label,
         delayMs = results[winner.id],
         tested = results.size,
         skipped = skipped,

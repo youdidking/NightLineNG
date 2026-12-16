@@ -24,11 +24,8 @@ import kotlin.coroutines.coroutineContext
  * An IPv4 record is start(4) + end(4) + code(2); IPv6 is start(16) + end(16)
  * + code(2). See tools/convert_dbip_country.py, the only writer.
  *
- * In a reduced-accuracy Lite database, and never a guess from the node
- * name. Which address is looked up decides what it means: a profile's
- * server address gives the server country, the address the tunnel was
- * measured exiting as gives the exit country, and the two must never be
- * shown as each other.
+ * This is the country of the server address in a reduced-accuracy Lite
+ * database, never the exit country and never a guess from the node name.
  */
 class CountryTable(private val bytes: ByteArray) {
 
@@ -127,25 +124,6 @@ object OfflineCountry {
             cached ?: context.applicationContext.assets.open(ASSET).use { input ->
                 CountryTable(input.readBytes())
             }.also { cached = it }
-        }
-    }
-
-    /**
-     * Country of one IP literal, entirely offline: the exit address a
-     * connection test just measured, so the country beside it comes from
-     * this table rather than a third party's. A hostname is refused
-     * instead of resolved, and a missing or corrupt table or an address
-     * no Lite range covers is null, which the caller may answer with the
-     * country from the IP service's own response.
-     */
-    suspend fun lookupIp(context: Context, ip: String): String? = withContext(Dispatchers.IO) {
-        val address = NodeAnalyzer.parseIpLiteral(ip) ?: return@withContext null
-        try {
-            load(context).lookup(address)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            null
         }
     }
 

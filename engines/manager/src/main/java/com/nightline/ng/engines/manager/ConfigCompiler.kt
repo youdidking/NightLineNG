@@ -89,6 +89,7 @@ object ConfigCompiler {
                 }
                 validatedUsqueConfig(raw)
             }
+            EngineType.PSIPHON -> error("Psiphon uses its own Android library.")
             EngineType.AMNEZIAWG -> throw IllegalArgumentException(
                 "AmneziaWG takes UAPI settings and the TUN fd directly (AmneziaWgUapi); there is no SOCKS core config."
             )
@@ -396,22 +397,16 @@ object ConfigCompiler {
                 """{"type":"field","outboundTag":"dns-out","inboundTag":["socks-in"],"port":"53"}"""
             )
         }
-        if (opts.blockUdp443) rules.add("{\"type\":\"field\",\"outboundTag\":\"block\",\"network\":\"udp\",\"port\":\"443\"}")
         rules += xrayRules("block", parseRules(opts.customBlock))
         rules += xrayRules("proxy", parseRules(opts.customProxy))
         rules += xrayRules("direct", parseRules(opts.customDirect))
         rules += xrayPresetRules(opts, hasGeoData)
 
         val chainOutbound = if (chainSocksPort != null) {
-            "," + """{"tag":${q(CHAIN_TAG)},"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":$chainSocksPort}]}}"""
+            "," + """{"tag":${q(CHAIN_TAG)},"protocol":"socks","settings":{"address":"127.0.0.1","port":$chainSocksPort}}"""
         } else ""
 
         val dnsBlock = "," + xrayDns(opts, hasGeoData)
-        val policyFields = fields(
-            if (opts.xrayHandshakeSeconds in 1..300) "\"handshake\":${opts.xrayHandshakeSeconds}" else "",
-            if (opts.xrayConnIdleSeconds in 1..3600) "\"connIdle\":${opts.xrayConnIdleSeconds}" else ""
-        )
-        val policyBlock = if (policyFields.isBlank()) "" else ",\"policy\":{\"levels\":{\"0\":{$policyFields}}}"
         val sniffing = if (!opts.enableSniffing) """"sniffing": { "enabled": false }"""
         else """"sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": ${opts.sniffingRouteOnly} }"""
 
@@ -443,7 +438,7 @@ object ConfigCompiler {
           "routing": {
             "domainStrategy": ${q(opts.domainStrategy.takeIf { it in setOf("AsIs", "IPIfNonMatch", "IPOnDemand") } ?: "IPIfNonMatch")},
             "rules": [ ${rules.joinToString(",\n")} ]
-          }$policyBlock
+          }
         }
         """.trimIndent()
     }
@@ -465,9 +460,8 @@ object ConfigCompiler {
             )
         }
         servers.add(q(remote))
-        opts.secondaryDnsUrl.trim().takeIf { it.isNotBlank() && it != remote }?.let { servers.add(q(it)) }
         val strategy = if (opts.enableIpv6) "UseIP" else "UseIPv4"
-        return """"dns":{"tag":"dns","servers":[${servers.joinToString(",")}],"queryStrategy":"$strategy","disableFallbackIfMatch":true,"disableCache":${opts.dnsDisableCache}}"""
+        return """"dns":{"tag":"dns","servers":[${servers.joinToString(",")}],"queryStrategy":"$strategy","disableFallbackIfMatch":true}"""
     }
 
     private fun xrayRules(tag: String, entries: RuleEntries): List<String> {
@@ -637,13 +631,11 @@ object ConfigCompiler {
 
         val path = query["path"]?.takeIf { it.isNotBlank() } ?: "/"
         val headerHost = query["host"]?.takeIf { it.isNotBlank() } ?: sni
-        val httpUserAgent = opts.httpHeaderUserAgent.trim().filterNot { it.isISOControl() }.take(300)
-            .ifBlank { "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36" }
         val networkBlock = when (network) {
             "tcp" -> if (query["headertype"] != "http") "" else {
                 val hosts = headerHost.split(",").map { it.trim() }.filter { it.isNotBlank() }
                 val paths = path.split(",").map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("/") }
-                """"tcpSettings":{"header":{"type":"http","request":{"version":"1.1","method":"GET","path":${arr(paths)},"headers":{"Host":${arr(hosts)},"User-Agent":[${q(httpUserAgent)}],"Accept-Encoding":["gzip, deflate"],"Connection":["keep-alive"],"Pragma":"no-cache"}}}}"""
+                """"tcpSettings":{"header":{"type":"http","request":{"version":"1.1","method":"GET","path":${arr(paths)},"headers":{"Host":${arr(hosts)},"User-Agent":["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36"],"Accept-Encoding":["gzip, deflate"],"Connection":["keep-alive"],"Pragma":"no-cache"}}}}"""
             }
             "ws" -> """"wsSettings":{"path":${q(path)},"host":${q(headerHost)}}"""
             "httpupgrade" ->
@@ -747,7 +739,7 @@ object ConfigCompiler {
           "tag": "proxy",
           "protocol": "trojan",
           "settings": {
-            "servers": [{ "address": ${q(host)}, "port": $port, "password": ${q(uri.userInfo ?: "")} }]
+            "address": ${q(host)}, "port": $port, "password": ${q(uri.userInfo ?: "")}
           },
           "streamSettings": ${xrayStreamSettings(network, security, query, host, opts, chained)}
         }
@@ -779,11 +771,10 @@ object ConfigCompiler {
           "tag": "proxy",
           "protocol": "vmess",
           "settings": {
-            "vnext": [{
-              "address": ${q(host)},
-              "port": $port,
-              "users": [{ "id": ${q(extract("id"))}, "alterId": ${extract("aid").toIntOrNull()?.coerceIn(0, 65535) ?: 0}, "security": ${q(extract("scy").ifBlank { "auto" })} }]
-            }]
+            "address": ${q(host)},
+            "port": $port,
+            "id": ${q(extract("id"))},
+            "security": ${q(extract("scy").ifBlank { "auto" })}
           },
           "streamSettings": ${xrayStreamSettings(network, security, query, host, opts, chained)}
         }
@@ -856,10 +847,8 @@ object ConfigCompiler {
           "tag": "proxy",
           "protocol": "shadowsocks",
           "settings": {
-            "servers": [{
-              "address": ${q(ss.host)}, "port": ${ss.port},
-              "method": ${q(ss.method)}, "password": ${q(ss.password)}
-            }]
+            "address": ${q(ss.host)}, "port": ${ss.port},
+            "method": ${q(ss.method)}, "password": ${q(ss.password)}
           }${chainedStream(chained)}
         }
         """.trimIndent()
@@ -883,14 +872,14 @@ object ConfigCompiler {
         val user = userInfo.substringBefore(":")
         val pass = userInfo.substringAfter(":", "")
         val users = if (user.isBlank()) "" else
-            ""","users":[{"user":${q(user)},"pass":${q(pass)}}]"""
+            ""","user":${q(user)},"pass":${q(pass)}"""
 
         return """
         {
           "tag": "proxy",
           "protocol": ${q(protocol)},
           "settings": {
-            "servers": [{ "address": ${q(host)}, "port": $port$users }]
+            "address": ${q(host)}, "port": $port$users
           }${chainedStream(chained)}
         }
         """.trimIndent()
@@ -950,7 +939,9 @@ object ConfigCompiler {
         }
         val servers = listOf(
             """{"type":"local","tag":"bootstrap-dns"}""",
-            """{"type":"udp","tag":"direct-dns","server":${q(plain)},"detour":"direct"}""",
+            // The empty direct outbound is rejected as a DNS detour at startup.
+            // A UDP transport with no detour already uses the direct dialer.
+            """{"type":"udp","tag":"direct-dns","server":${q(plain)}}""",
             remote
         )
         val rules = if (opts.routingPreset == "IRAN_DIRECT") {
@@ -982,7 +973,6 @@ object ConfigCompiler {
             rules.add("""{"protocol":"dns","action":"hijack-dns"}""")
             rules.add("""{"port":53,"action":"hijack-dns"}""")
         }
-        if (opts.blockUdp443) rules.add("{\"network\":\"udp\",\"port\":443,\"action\":\"reject\"}")
         rules += singBoxRules("block", parseRules(opts.customBlock))
         rules += singBoxRules(proxyTag, parseRules(opts.customProxy))
         rules += singBoxRules("direct", parseRules(opts.customDirect))
@@ -1122,6 +1112,26 @@ object ConfigCompiler {
                         """"password":${q(userInfo)}""",
                         if (obfs == null) "" else
                             """"obfs":{"type":${q(obfs)},"password":${q(query["obfs-password"] ?: "")}}""",
+                        """"tls":${singBoxTls(query, sni, opts)}"""
+                    )}}"""
+                }
+                lower.startsWith("https-proxy://") -> """{${fields(
+                    """"type":"http"""",
+                    """"tag":"proxy"""",
+                    """"server":${q(host)}""",
+                    """"server_port":$port""",
+                    if (userInfo.isBlank()) "" else """"username":${q(userInfo.substringBefore(":"))}""",
+                    if (userInfo.contains(":")) """"password":${q(userInfo.substringAfter(":"))}""" else "",
+                    """"tls":{"enabled":true,"server_name":${q(sni)}}"""
+                )}}"""
+                lower.startsWith("anytls://") -> {
+                    require(userInfo.isNotBlank()) { "AnyTLS needs a password." }
+                    """{${fields(
+                        """"type":"anytls"""",
+                        """"tag":"proxy"""",
+                        """"server":${q(host)}""",
+                        """"server_port":$port""",
+                        """"password":${q(userInfo)}""",
                         """"tls":${singBoxTls(query, sni, opts)}"""
                     )}}"""
                 }

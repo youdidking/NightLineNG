@@ -7,9 +7,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 enum class AppThemeStyle(val titleFa: String, val titleEn: String) {
-    CALM_DEFAULT("زمردی آرام (پیش‌فرض)", "Calm Emerald (Default)"),
-    NIGHTLINE_PANEL("تم نایت لاین", "NightLine"),
-    FRONTIER_DUSK("غروب مرزی", "Frontier Dusk"),
+    CALM_DEFAULT("نایت‌لاین · شفق (پیش‌فرض)", "NightLine · Aurora (Default)"),
+    NIGHTLINE_PANEL("کاغذ نایت‌لاین", "NightLine · Paper"),
+    FRONTIER_DUSK("غروب غرب وحشی", "Frontier Dusk"),
     NEON_COAST("ساحل نئونی", "Neon Coast"),
     NIGHTLINE_VINTAGE("وینتیج شبانه", "NightLine Vintage"),
     MIDNIGHT_EMERALD("زمرد نیمه‌شب", "Midnight Emerald")
@@ -25,15 +25,21 @@ val LocalStatusColors = staticCompositionLocalOf {
 }
 
 val CalmDefaultScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFF4ADEB5), onPrimary = Color(0xFF00251A),
-    secondary = Color(0xFF8EC5FF), onSecondary = Color(0xFF0A2740),
-    background = Color(0xFF0B1014), onBackground = Color(0xFFEAF2F5),
-    surface = Color(0xFF131C22), onSurface = Color(0xFFEAF2F5),
-    surfaceVariant = Color(0xFF21313A), onSurfaceVariant = Color(0xFFD3E0E6),
-    outline = Color(0xFF7E97A3), error = Color(0xFFFCA5A5),
-    primaryContainer = Color(0xFF0A4D3A), onPrimaryContainer = Color(0xFFB9F5DC),
-    secondaryContainer = Color(0xFF173A55), onSecondaryContainer = Color(0xFFD6EAFF),
-    errorContainer = Color(0xFF5E1D1D), onErrorContainer = Color(0xFFFFDADA)
+    primary = Color(0xFF5CF4CE), onPrimary = Color(0xFF002E28),
+    secondary = Color(0xFF9ACDFF), onSecondary = Color(0xFF052641),
+    background = Color(0xFF060F1C), onBackground = Color(0xFFEDF6FF),
+    surface = Color(0xFF101E30), onSurface = Color(0xFFEDF6FF),
+    surfaceVariant = Color(0xFF1C3248), onSurfaceVariant = Color(0xFFC4D5E9),
+    outline = Color(0xFF84A1BA), error = Color(0xFFFFA3A7),
+    primaryContainer = Color(0xFF063F3D), onPrimaryContainer = Color(0xFFB9FFEC),
+    secondaryContainer = Color(0xFF183F60), onSecondaryContainer = Color(0xFFD6EEFF),
+    errorContainer = Color(0xFF5A2028), onErrorContainer = Color(0xFFFFDADA),
+    tertiary = Color(0xFFB2B7FF), onTertiary = Color(0xFF191A47),
+    outlineVariant = Color(0xFF2A4159), surfaceContainerLowest = Color(0xFF040B14),
+    surfaceContainerLow = Color(0xFF0C1929), surfaceContainer = Color(0xFF101E30),
+    surfaceContainerHigh = Color(0xFF182B40), surfaceContainerHighest = Color(0xFF23384E),
+    surfaceBright = Color(0xFF2A425C), surfaceDim = Color(0xFF081321),
+    surfaceTint = Color(0xFF5CF4CE)
 )
 
 /**
@@ -82,27 +88,39 @@ val NightLinePanelScheme: ColorScheme = lightColorScheme(
 )
 
 val FrontierDuskScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFE8B36A), onPrimary = Color(0xFF2A1600),
-    secondary = Color(0xFFC96F4A), onSecondary = Color(0xFF1F0D05),
-    background = Color(0xFF17100B), onBackground = Color(0xFFF3E6D0),
-    surface = Color(0xFF241810), onSurface = Color(0xFFF3E6D0),
-    surfaceVariant = Color(0xFF3A2A1D), onSurfaceVariant = Color(0xFFE8D5B8),
-    outline = Color(0xFFA98A6B), error = Color(0xFFFF9A8A),
-    primaryContainer = Color(0xFF5A3A14), onPrimaryContainer = Color(0xFFFFE0B0),
-    secondaryContainer = Color(0xFF5A2415), onSecondaryContainer = Color(0xFFFFD2C0),
-    errorContainer = Color(0xFF5E1A12), onErrorContainer = Color(0xFFFFDAD2)
+    primary = Color(0xFFFFB254), onPrimary = Color(0xFF421C00),
+    secondary = Color(0xFFFF8B72), onSecondary = Color(0xFF400D08),
+    background = Color(0xFF150A0B), onBackground = Color(0xFFFFF0D6),
+    surface = Color(0xFF271313), onSurface = Color(0xFFFFF0D6),
+    surfaceVariant = Color(0xFF432420), onSurfaceVariant = Color(0xFFEDD1B7),
+    outline = Color(0xFFC28D72), error = Color(0xFFFF9CA4),
+    primaryContainer = Color(0xFF63340B), onPrimaryContainer = Color(0xFFFFE1B2),
+    secondaryContainer = Color(0xFF752219), onSecondaryContainer = Color(0xFFFFE1CD),
+    errorContainer = Color(0xFF6B1228), onErrorContainer = Color(0xFFFFDADB),
+    tertiary = Color(0xFFF8D982), onTertiary = Color(0xFF402A00),
+    outlineVariant = Color(0xFF693933), surfaceContainerLowest = Color(0xFF100607),
+    surfaceContainerLow = Color(0xFF201011), surfaceContainer = Color(0xFF271313),
+    surfaceContainerHigh = Color(0xFF371C19), surfaceContainerHighest = Color(0xFF4A261F),
+    surfaceBright = Color(0xFF543027), surfaceDim = Color(0xFF1F0E0E),
+    surfaceTint = Color(0xFFFFB254)
 )
 
 val NeonCoastScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFFF7AC8), onPrimary = Color(0xFF33001E),
-    secondary = Color(0xFF5FE8E0), onSecondary = Color(0xFF002B29),
-    background = Color(0xFF120A24), onBackground = Color(0xFFF6EFFF),
-    surface = Color(0xFF1E1238), onSurface = Color(0xFFF6EFFF),
-    surfaceVariant = Color(0xFF33205A), onSurfaceVariant = Color(0xFFE2D4FF),
-    outline = Color(0xFFB09AD6), error = Color(0xFFFF9EBB),
-    primaryContainer = Color(0xFF6B1047), onPrimaryContainer = Color(0xFFFFD9EC),
-    secondaryContainer = Color(0xFF0A4A47), onSecondaryContainer = Color(0xFFC8FFFA),
-    errorContainer = Color(0xFF66142B), onErrorContainer = Color(0xFFFFD9E2)
+    primary = Color(0xFFFF85C6), onPrimary = Color(0xFF450333),
+    secondary = Color(0xFF6BF2F9), onSecondary = Color(0xFF003238),
+    background = Color(0xFF120C26), onBackground = Color(0xFFFFF3FD),
+    surface = Color(0xFF231637), onSurface = Color(0xFFFFF3FD),
+    surfaceVariant = Color(0xFF402657), onSurfaceVariant = Color(0xFFE5CFF1),
+    outline = Color(0xFFB199CE), error = Color(0xFFFFA6A6),
+    primaryContainer = Color(0xFF6B174E), onPrimaryContainer = Color(0xFFFFE3F3),
+    secondaryContainer = Color(0xFF153E54), onSecondaryContainer = Color(0xFFC5FAFF),
+    errorContainer = Color(0xFF6C1734), onErrorContainer = Color(0xFFFFDEE6),
+    tertiary = Color(0xFFFFB088), onTertiary = Color(0xFF4C210F),
+    outlineVariant = Color(0xFF503462), surfaceContainerLowest = Color(0xFF0E081F),
+    surfaceContainerLow = Color(0xFF1C1231), surfaceContainer = Color(0xFF231637),
+    surfaceContainerHigh = Color(0xFF301F49), surfaceContainerHighest = Color(0xFF41295B),
+    surfaceBright = Color(0xFF492F68), surfaceDim = Color(0xFF1A102E),
+    surfaceTint = Color(0xFFFF85C6)
 )
 
 val NightLineVintageScheme: ColorScheme = darkColorScheme(

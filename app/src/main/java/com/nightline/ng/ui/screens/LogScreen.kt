@@ -12,6 +12,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -31,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.theme.LocalStatusColors
 import com.nightline.ng.core.design.theme.MonoSmallStyle
 import com.nightline.ng.core.design.theme.NL
@@ -104,7 +107,7 @@ internal fun LogScreen(
                     clipboard.setText(AnnotatedString(exportText()))
                     notice = L(isFa, "${visible.size} خط کپی شد.", "Copied ${visible.size} line(s).")
                 }
-            ) { Icon(NLIcons.Copy, contentDescription = L(isFa, "کپی", "Copy")) }
+            ) { Icon(Icons.Rounded.ContentCopy, contentDescription = L(isFa, "کپی", "Copy")) }
             IconButton(
                 enabled = visible.isNotEmpty(),
                 onClick = {
@@ -119,9 +122,9 @@ internal fun LogScreen(
                         )
                     }.onFailure { notice = L(isFa, "برنامه‌ای برای اشتراک نیست.", "No app to share with.") }
                 }
-            ) { Icon(NLIcons.Share, contentDescription = L(isFa, "اشتراک", "Share")) }
+            ) { Icon(Icons.Rounded.Share, contentDescription = L(isFa, "اشتراک", "Share")) }
             IconButton(enabled = logs.isNotEmpty(), onClick = { confirmClear = true }) {
-                Icon(NLIcons.Delete, contentDescription = L(isFa, "پاک کردن لاگ", "Clear log"))
+                Icon(Icons.Rounded.Delete, contentDescription = L(isFa, "پاک کردن لاگ", "Clear log"))
             }
         }
         Row(

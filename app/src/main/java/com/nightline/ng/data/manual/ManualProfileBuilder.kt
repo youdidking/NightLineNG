@@ -27,7 +27,9 @@ enum class ManualProtocol(val label: String, val defaultPort: Int) {
     SHADOWSOCKS("Shadowsocks", 8388),
     SOCKS("SOCKS5", 1080),
     HTTP("HTTP", 8080),
+    HTTPS_PROXY("HTTPS", 443),
     HYSTERIA2("Hysteria2", 443),
+    ANYTLS("AnyTLS", 443),
     TUIC("TUIC", 443),
     WIREGUARD("WireGuard", 51820)
 }
@@ -110,8 +112,16 @@ object ManualProfileBuilder {
             ManualProtocol.TROJAN -> trojan(name, host, port, fields)
             ManualProtocol.SHADOWSOCKS -> shadowsocks(name, host, port, fields)
             ManualProtocol.SOCKS -> plainProxy("socks5", name, host, port, fields)
+            ManualProtocol.HTTPS_PROXY -> plainProxy("https-proxy", name, host, port, fields)
             ManualProtocol.HTTP -> plainProxy("http", name, host, port, fields)
             ManualProtocol.HYSTERIA2 -> hysteria2(name, host, port, fields)
+            ManualProtocol.ANYTLS -> {
+                require(fields.password.isNotBlank()) { "AnyTLS needs a password." }
+                val params = LinkedHashMap<String, String>()
+                optionalHost(fields.sni, "SNI")?.let { params["sni"] = it }
+                alpn(fields.alpn)?.let { params["alpn"] = it }
+                uri("anytls", encode(fields.password), host, port, params, name)
+            }
             ManualProtocol.TUIC -> tuic(name, host, port, fields)
             ManualProtocol.WIREGUARD -> wireGuard(name, host, port, fields)
         }
@@ -252,6 +262,7 @@ object ManualProfileBuilder {
         f: ManualProfileFields
     ): String {
         val user = f.username.trim()
+        require(':' !in user) { "A proxy username cannot contain a colon." }
         require(user.isNotEmpty() || f.password.isEmpty()) { "A password needs a username." }
         val userInfo = when {
             user.isEmpty() -> ""

@@ -67,12 +67,6 @@ class SmartConnectCoordinator {
         } catch (cancelled: CancellationException) {
             _state.value = SmartState.Idle
             throw cancelled
-        } catch (err: Throwable) {
-            // The caller launches this from the UI: anything escaping here is
-            // an uncaught crash, not a failed check.
-            _state.value = SmartState.Failed(
-                "Smart check failed (${err.javaClass.simpleName}: ${err.message}).", emptyList()
-            )
         } finally {
             runMutex.unlock()
         }
@@ -212,7 +206,7 @@ class SmartConnectCoordinator {
         withTimeoutOrNull(TUNNEL_TEST_TIMEOUT_MS) { tunnelTester(profile, useFragment) } ?: -1
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (error: Throwable) {
+    } catch (error: Exception) {
         -1
     }
 

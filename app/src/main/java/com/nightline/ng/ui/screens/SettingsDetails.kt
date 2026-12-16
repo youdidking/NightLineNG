@@ -1,5 +1,6 @@
 package com.nightline.ng.ui.screens
 
+import com.nightline.ng.engines.api.label
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import com.nightline.ng.core.design.theme.LocalStatusColors
 import com.nightline.ng.core.design.theme.MonoSmallStyle
 import com.nightline.ng.core.design.theme.MonoStyle
 import com.nightline.ng.core.design.theme.NL
+import com.nightline.ng.data.generator.AccountGenerators
 import com.nightline.ng.data.model.AppSettings
 import com.nightline.ng.data.network.NodeAnalyzer
 import com.nightline.ng.data.parser.UniversalConfigParser
@@ -49,13 +51,159 @@ import com.nightline.ng.engines.api.ProfileKind
 import com.nightline.ng.engines.api.AetherConfig
 import com.nightline.ng.engines.api.ProfileOptionRules
 import com.nightline.ng.engines.api.TorConfig
-import com.nightline.ng.engines.manager.AetherIdentity
 import com.nightline.ng.engines.manager.MultiCoreEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+
+/**
+ * MASQUE registration. The consent box is the user's own agreement to
+ * Cloudflare's terms and the button stays disabled without it, because the
+ * backend passes usque's `-a`. The whole redacted process log is shown, not a
+ * prefix, and the account file itself is stored app-private and never printed.
+ */
+@Composable
+internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
+    val isFa = settings.isPersian
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val profiles by store.profiles.collectAsState()
+    var consent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var log by remember { mutableStateOf<String?>(null) }
+
+    NLCard(title = "MASQUE (usque)") {
+        Spacer(modifier = Modifier.height(NL.space8))
+        ChoiceChips(
+            options = listOf("H3" to "H3 (QUIC)", "H2" to "H2 (TCP/TLS)"),
+            selected = if (settings.masqueTransport == "H2") "H2" else "H3",
+            onSelected = { transport -> store.updateSettings { it.copy(masqueTransport = transport) } }
+        )
+        Spacer(modifier = Modifier.height(NL.space8))
+        SavedTextField(
+            fieldKey = "masqueSni",
+            label = "SNI",
+            initial = settings.masqueSni,
+            isFa = isFa,
+            validate = { value ->
+                if (!value.contains(' ') && !value.contains('/')) null
+                else L(isFa, "فقط یک نام میزبان.", "One host name only.")
+            },
+            onSave = { value -> store.updateSettings { it.copy(masqueSni = value) } }
+        )
+        Spacer(modifier = Modifier.height(NL.space8))
+        SavedIntField(
+            fieldKey = "masqueConnectPort",
+            label = L(isFa, "پورت اتصال", "Connect port"),
+            initial = settings.masqueConnectPort,
+            range = 1..65535,
+            isFa = isFa,
+            onSave = { value -> store.updateSettings { it.copy(masqueConnectPort = value) } }
+        )
+        Spacer(modifier = Modifier.height(NL.space12))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = consent, onCheckedChange = { consent = it })
+            Text(
+                L(
+                    isFa,
+                    "با شرایط Cloudflare موافقم.", "I agree to Cloudflare's terms."
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(NL.space8))
+        Button(
+            enabled = consent && !busy,
+            onClick = {
+                busy = true
+                message = null
+                log = null
+                scope.launch {
+                    val current = store.settings.value
+                    val result = AccountGenerators.generateMasqueAccount(
+                        context.applicationContext,
+                        transport = current.masqueTransport,
+                        sni = current.masqueSni,
+                        connectPort = current.masqueConnectPort
+                    )
+                    result.fold(
+                        onSuccess = { registration ->
+                            val profileId = UUID.randomUUID().toString()
+                            store.addProfile(
+                                ProfileConfig(
+                                    id = profileId,
+                                    name = "MASQUE (${registration.metadata.transport})",
+                                    group = "MASQUE",
+                                    kind = ProfileKind.MASQUE,
+                                    preferredEngine = EngineType.MASQUE,
+                                    rawConfig = registration.rawConfig,
+                                    masqueConfig = registration.metadata
+                                )
+                            )
+                            // The stored profile is the only copy once the
+                            // write is read back; the registration directory
+                            // with the same secret does not stay behind.
+                            if (store.profiles.value.any { it.id == profileId }) {
+                                runCatching { File(registration.configPath).parentFile?.deleteRecursively() }
+                            }
+                            message = L(
+                                isFa,
+                                "حساب MASQUE ذخیره شد: ${registration.metadata.endpointHost}:${registration.metadata.connectPort}",
+                                "MASQUE account saved: ${registration.metadata.endpointHost}:${registration.metadata.connectPort}"
+                            )
+                            log = registration.log.ifBlank { null }
+                        },
+                        onFailure = { error ->
+                            message = L(isFa, "ثبت‌نام انجام نشد.", "Registration did not succeed.")
+                            log = error.message ?: error.javaClass.simpleName
+                        }
+                    )
+                    busy = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Text(
+                if (busy) L(isFa, "در حال ثبت‌نام…", "Registering…")
+                else L(isFa, "ساخت حساب", "Create account")
+            )
+        }
+        if (!consent) {
+        }
+        if (message != null) {
+            Spacer(modifier = Modifier.height(NL.space8))
+            Text(message!!, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (log != null) {
+            Spacer(modifier = Modifier.height(NL.space8))
+            Text(L(isFa, "لاگ", "Log"), style = MaterialTheme.typography.titleSmall)
+            Text(log!!, style = MonoSmallStyle)
+        }
+    }
+
+    val accounts = profiles.filter { it.preferredEngine == EngineType.MASQUE }
+    NLCard(title = L(isFa, "حساب‌های ذخیره‌شده", "Saved accounts")) {
+        if (accounts.isEmpty()) {
+            Text(L(isFa, "حساب MASQUE ندارید.", "No MASQUE account yet."), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            accounts.forEach { profile ->
+                Text(profile.label, style = MaterialTheme.typography.titleSmall)
+                profile.masqueConfig?.let { meta ->
+                    Text(
+                        "${meta.transport} · ${meta.endpointHost}:${meta.connectPort} · ${meta.tunnelIpv4}" +
+                            if (meta.sni.isNotBlank()) " · SNI ${meta.sni}" else "",
+                        style = MonoSmallStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun WireGuardSettings(store: NightLineStore, settings: AppSettings) {
@@ -207,7 +355,7 @@ internal fun EndpointSettings(
             )
         } else {
             ChoiceChips(
-                options = compatible.map { it.id to it.name },
+                options = compatible.map { it.id to it.label },
                 selected = profile?.id.orEmpty(),
                 onSelected = { selectedId = it; verified = null; verifiedDelay = null }
             )
@@ -405,16 +553,6 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     var reconnectSeconds by remember { mutableStateOf("0") }
     var noProfileRetry by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var consent by remember { mutableStateOf(false) }
-    var registering by remember { mutableStateOf(false) }
-    var identityTick by remember { mutableStateOf(0) }
-    // File presence only, re-read after each preparation attempt; the app
-    // never opens an identity file, so this never claims one is valid.
-    val identity = remember(protocol, identityTick) {
-        if (Build.VERSION.SDK_INT >= 26) AetherIdentity.status(context, protocol) else null
-    }
     NLCard(title = "Tor") {
         Spacer(modifier = Modifier.height(NL.space8))
         OutlinedTextField(
@@ -448,7 +586,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(L(isFa, "ساخت پروفایل Tor", "Create a Tor profile")) }
-        profiles.filter { it.kind == ProfileKind.TOR }.forEach { Text(it.name, style = MaterialTheme.typography.titleSmall) }
+        profiles.filter { it.kind == ProfileKind.TOR }.forEach { Text(it.label, style = MaterialTheme.typography.titleSmall) }
     }
     NLCard(title = "Aether") {
         Spacer(modifier = Modifier.height(NL.space8))
@@ -535,33 +673,8 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
             checked = noProfileRetry,
             onCheckedChange = { noProfileRetry = it; message = null }
         )
-        if (identity != null) {
-            Text(
-                if (identity.allPresent) {
-                    L(isFa, "فایل حساب حاضر است.", "Account file present.")
-                } else {
-                    L(isFa, "حساب آماده نشده است.", "Account not prepared yet.")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = consent,
-                onCheckedChange = { consent = it; message = null },
-                enabled = Build.VERSION.SDK_INT >= 26 && !registering
-            )
-            Text(
-                L(isFa, "شرایط Cloudflare را می‌پذیرم.", "I accept Cloudflare's terms."),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
         Button(
-            enabled = Build.VERSION.SDK_INT >= 26 && consent && !registering,
+            enabled = Build.VERSION.SDK_INT >= 26,
             onClick = {
                 val seconds = listOf(keepalive, validateSeconds, reconnectSeconds)
                     .map { it.toIntOrNull() }
@@ -591,63 +704,34 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                         "تنظیم‌ها قبول نشدند.", "Options refused."
                     )
                 } else {
-                    // The app's only automatic account flow. The profile is
-                    // stored only after the engine itself prepared every
-                    // identity this protocol needs; a failure stores
-                    // nothing and this same button is the retry.
-                    registering = true
-                    message = null
-                    scope.launch {
-                        AetherIdentity.register(context, options, consentConfirmed = true).fold(
-                            onSuccess = {
-                                val profileId = UUID.randomUUID().toString()
-                                store.addProfile(
-                                    ProfileConfig(
-                                        id = profileId,
-                                        name = "Aether ${options.protocol}",
-                                        group = "Aether",
-                                        kind = ProfileKind.AETHER,
-                                        preferredEngine = EngineType.AETHER,
-                                        // The marker keeps its original five
-                                        // options, so older backups and profiles
-                                        // still parse; every typed option lives
-                                        // in the aether block beside it.
-                                        rawConfig = "aether://${options.protocol}?scan=${options.scanMode}" +
-                                            "&noize=${options.noize}&h2=${options.http2}&fragment=${options.fragment}",
-                                        aether = options
-                                    )
-                                )
-                                message = if (store.profiles.value.any {
-                                        it.id == profileId && it.aether == options
-                                    }
-                                ) {
-                                    L(isFa, "حساب آماده و پروفایل ذخیره شد.", "Account ready, profile saved.")
-                                } else {
-                                    L(isFa, "حساب آماده است؛ ذخیرهٔ پروفایل انجام نشد.", "Account ready; the profile was not stored.")
-                                }
-                            },
-                            onFailure = { error ->
-                                message = error.message ?: error.javaClass.simpleName
-                            }
+                    val profileId = UUID.randomUUID().toString()
+                    store.addProfile(
+                        ProfileConfig(
+                            id = profileId,
+                            name = "Aether ${options.protocol}",
+                            group = "Aether",
+                            kind = ProfileKind.AETHER,
+                            preferredEngine = EngineType.AETHER,
+                            // The marker keeps its original five options, so
+                            // older backups and profiles still parse; every
+                            // typed option lives in the aether block beside it.
+                            rawConfig = "aether://${options.protocol}?scan=${options.scanMode}" +
+                                "&noize=${options.noize}&h2=${options.http2}&fragment=${options.fragment}",
+                            aether = options
                         )
-                        identityTick++
-                        registering = false
+                    )
+                    message = if (store.profiles.value.any { it.id == profileId && it.aether == options }) {
+                        L(isFa, "پروفایل Aether با تنظیم‌هایش ذخیره شد.", "Aether profile and its options saved.")
+                    } else {
+                        L(isFa, "ذخیره انجام نشد؛ دوباره امتحان کنید.", "The profile was not stored; try again.")
                     }
                 }
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
             Text(
-                when {
-                    Build.VERSION.SDK_INT < 26 ->
-                        L(isFa, "Aether اندروید ۸ به بالا می‌خواهد", "Aether needs Android 8 or newer")
-                    registering -> L(isFa, "در حال آماده‌سازی حساب…", "Preparing account…")
-                    else -> L(
-                        isFa,
-                        "آماده‌سازی حساب و ساخت پروفایل",
-                        "Prepare account and create profile"
-                    )
-                }
+                if (Build.VERSION.SDK_INT >= 26) L(isFa, "ساخت پروفایل Aether", "Create an Aether profile")
+                else L(isFa, "Aether اندروید ۸ به بالا می‌خواهد", "Aether needs Android 8 or newer")
             )
         }
         profiles.filter { it.kind == ProfileKind.AETHER }.forEach { profile ->
@@ -655,7 +739,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
             val detail = profile.aether?.let {
                 " · ${it.ipVersion}" + if (it.manualEndpoint.isEmpty()) " · ${it.scanMode}" else " · manual"
             }.orEmpty()
-            Text(profile.name + detail, style = MaterialTheme.typography.titleSmall)
+            Text(profile.label + detail, style = MaterialTheme.typography.titleSmall)
         }
     }
     if (message != null) Text(message!!, style = MaterialTheme.typography.bodyMedium)
@@ -726,6 +810,8 @@ internal fun AboutSettings(settings: AppSettings) {
 
     NLCard(title = L(isFa, "مجوزها", "Licences")) {
         val credits = listOf(
+            "Psiphon-Labs/psiphon-tunnel-core · GPL-3.0",
+            "MatsuriDayo/NekoBoxForAndroid · GPL-3.0",
             "XTLS/Xray-core · MPL-2.0",
             "SagerNet/sing-box · GPL-3.0-or-later",
             "Diniboy1123/usque · MIT",
@@ -743,7 +829,8 @@ internal fun AboutSettings(settings: AppSettings) {
             "amnezia-vpn/amneziawg-go · MIT",
             "JourneyApps zxing-android-embedded · Apache-2.0",
             "youdidking/NightLine panel · Non-Commercial, attribution in assets/licenses/nightline",
-            "Vazirmatn · JetBrains Mono · Chakra Petch · SIL OFL-1.1"
+            "lipis/flag-icons · MIT",
+            "Vazirmatn · JetBrains Mono · Rye · Cinzel Decorative · SIL OFL-1.1"
         )
         credits.forEach { line -> Text(line, style = MonoSmallStyle, modifier = Modifier.padding(vertical = 2.dp)) }
     }

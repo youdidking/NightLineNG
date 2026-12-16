@@ -1,6 +1,9 @@
 package com.nightline.ng.data.parser
 
 import com.nightline.ng.engines.api.AmneziaWgParams
+import com.nightline.ng.data.manual.ManualProfileBuilder
+import com.nightline.ng.data.manual.ManualProfileFields
+import com.nightline.ng.data.manual.ManualProtocol
 import com.nightline.ng.engines.api.EngineType
 import com.nightline.ng.engines.api.MasqueConfig
 import com.nightline.ng.engines.api.ProfileConfig
@@ -20,7 +23,7 @@ import java.util.UUID
 /**
  * Turns text the user pasted or a subscription returned into profiles.
  *
- * Accepted: vless/vmess/trojan/hysteria2/hy2/tuic/ss/socks/socks5/http-proxy
+ * Accepted: vless/vmess/trojan/hysteria2/hy2/anytls/tuic/ss/socks/socks5/http-proxy
  * URIs (one per line), a full Xray or sing-box JSON config, a JSON object with
  * a "nodes" array of URIs, a JSON array of URIs, a WireGuard INI file, and any
  * of those wrapped in base64. Anything that does not validate (no host, port
@@ -31,7 +34,7 @@ object UniversalConfigParser {
 
     private val schemes = listOf(
         "vless://", "vmess://", "trojan://", "hysteria2://", "hy2://",
-        "tuic://", "ss://", "socks5://", "socks://", "http://", "ssh://", "wireguard://"
+        "anytls://", "tuic://", "ss://", "socks5://", "socks://", "https-proxy://", "http://", "ssh://", "wireguard://"
     )
 
     fun parsePayload(rawBody: String, groupName: String = "Manual"): List<ProfileConfig> =
@@ -83,6 +86,24 @@ object UniversalConfigParser {
         }
         val root = element.jsonObject
 
+        // SIP008 subscriptions are lists of Shadowsocks accounts. Only accept
+        // records the native SIP002 builder supports, never drop a plugin silently.
+        if ((root["version"] as? JsonPrimitive)?.content == "1" && root["servers"] is JsonArray) {
+            return@runCatching (root.getValue("servers") as JsonArray).mapIndexedNotNull { i, item ->
+                val obj = item as? JsonObject ?: return@mapIndexedNotNull null
+                fun value(key: String) = (obj[key] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+                    ?.content.orEmpty()
+                if (value("plugin").isNotBlank() || value("plugin_opts").isNotBlank()) return@mapIndexedNotNull null
+                val raw = runCatching {
+                    ManualProfileBuilder.build(ManualProtocol.SHADOWSOCKS, ManualProfileFields(
+                        name = value("remarks").ifBlank { "Shadowsocks #${i+1}" }, host = value("server"),
+                        port = value("server_port"), method = value("method"), password = value("password")
+                    ))
+                }.getOrNull() ?: return@mapIndexedNotNull null
+                uriToProfile(raw, groupName, i + 1)
+            }
+        }
+
         // A usque account file the user already holds: kept byte for byte as
         // rawConfig (id/access_token included), with display metadata beside
         // it. This is the MASQUE profile v2rayNG/ZedSecure keep in their own
@@ -112,8 +133,7 @@ object UniversalConfigParser {
             )
         }
 
-        // The official Psiphon page/core is not shipped (docs/research-psiphon.md): its JSON is an
-        // unrelated document here and yields no profile, never a fake node.
+        // Psiphon is imported explicitly in Settings, never from subscription JSON.
 
         val nodes = (root["nodes"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
@@ -158,7 +178,7 @@ object UniversalConfigParser {
         // match still has to pass isValidUri, so an ordinary web address with
         // no explicit proxy port never becomes a node.
         val pattern = Regex(
-            "(?i)(vless|vmess|trojan|hysteria2|hy2|tuic|ss|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
+            "(?i)(vless|vmess|trojan|hysteria2|hy2|anytls|https-proxy|tuic|ss|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
         )
         return pattern.findAll(text).map { it.value.trimEnd('.', ',', ';') }.toList()
     }
@@ -229,7 +249,7 @@ object UniversalConfigParser {
         if (scheme == "wireguard") return parseWireGuardUri(uri, groupName)
         if (!isValidUri(uri, scheme)) return null
         val engine = when (scheme) {
-            "hysteria2", "hy2", "tuic", "ssh" -> EngineType.SINGBOX
+            "hysteria2", "hy2", "tuic", "ssh", "https-proxy", "anytls" -> EngineType.SINGBOX
             else -> EngineType.XRAY
         }
         return ProfileConfig(
@@ -261,13 +281,13 @@ object UniversalConfigParser {
                 if (u.port != -1 && u.port !in 1..65535) return@runCatching false
                 val user = u.rawUserInfo.orEmpty()
                 when (scheme) {
-                    "vless", "trojan" -> user.isNotBlank()
+                    "vless", "trojan", "anytls" -> user.isNotBlank()
                     // tuic://uuid:password@host:port
                     "tuic" -> user.contains(':') &&
                         user.substringBefore(':').isNotBlank() &&
                         user.substringAfter(':').isNotBlank()
                     "ssh" -> user.substringBefore(':').isNotBlank()
-                    "hysteria2", "hy2", "socks", "socks5", "http" -> true
+                    "hysteria2", "hy2", "socks", "socks5", "http", "https-proxy" -> true
                     else -> false
                 }
             }.getOrDefault(false)

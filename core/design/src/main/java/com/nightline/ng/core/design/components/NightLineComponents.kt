@@ -1,20 +1,12 @@
 package com.nightline.ng.core.design.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,23 +17,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightline.ng.core.design.theme.LocalReducedMotion
@@ -122,100 +109,6 @@ private fun NLCardInner(
 }
 
 @Composable
-fun ConnectButton(
-    state: LinkButtonState,
-    description: String,
-    reducedMotion: Boolean = false,
-    onClick: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    val targetBg = when (state) {
-        LinkButtonState.ON -> cs.primary
-        LinkButtonState.ERROR -> cs.errorContainer
-        LinkButtonState.CONNECTING -> cs.primaryContainer
-        LinkButtonState.OFF -> cs.surfaceVariant
-    }
-    val bg by animateColorAsState(targetBg, tween(NL.animState), label = "connectBg")
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = when {
-            pressed && !reducedMotion -> 0.94f
-            state == LinkButtonState.ON -> 1f
-            else -> 0.98f
-        },
-        animationSpec = if (reducedMotion) tween(0) else spring(0.55f, 220f),
-        label = "connectScale"
-    )
-
-    Box(
-        modifier = Modifier
-            .size(NL.connectRing)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center
-    ) {
-        // Original NightLine halo: two quiet rings whose colour follows the
-        // real service state. Only CONNECTING pulses; ON is steady, OFF and
-        // ERROR never pretend work is happening.
-        val haloColor = when (state) {
-            LinkButtonState.ON -> cs.primary
-            LinkButtonState.CONNECTING -> cs.primary
-            LinkButtonState.ERROR -> cs.error
-            LinkButtonState.OFF -> cs.outline
-        }
-        Surface(
-            shape = CircleShape,
-            color = haloColor.copy(alpha = if (state == LinkButtonState.ON) 0.10f else 0.05f),
-            border = BorderStroke(1.dp, haloColor.copy(alpha = 0.28f)),
-            modifier = Modifier.size(NL.connectRing)
-        ) {}
-        if (state == LinkButtonState.CONNECTING && !reducedMotion) {
-            val transition = rememberInfiniteTransition(label = "connectPulse")
-            val pulse by transition.animateFloat(
-                initialValue = 0.92f,
-                targetValue = 1.04f,
-                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-                label = "connectPulseScale"
-            )
-            Surface(
-                shape = CircleShape,
-                color = cs.primary.copy(alpha = 0.08f),
-                border = BorderStroke(2.dp, cs.primary.copy(alpha = 0.45f)),
-                modifier = Modifier.size(NL.connectRing).graphicsLayer { scaleX = pulse; scaleY = pulse }
-            ) {}
-            CircularProgressIndicator(
-                modifier = Modifier.size(168.dp),
-                strokeWidth = 3.dp,
-                color = cs.primary
-            )
-        }
-        Surface(
-            onClick = onClick,
-            interactionSource = interaction,
-            shape = CircleShape,
-            color = bg,
-            border = BorderStroke(1.5.dp, cs.outline.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .size(NL.connectSize)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (state == LinkButtonState.ERROR) NLIcons.Warning else NLIcons.Power,
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                    tint = when (state) {
-                        LinkButtonState.ON -> cs.onPrimary
-                        LinkButtonState.ERROR -> cs.onErrorContainer
-                        else -> cs.onSurface
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun PingChip(
     ms: Int?,
     modifier: Modifier = Modifier
@@ -255,6 +148,7 @@ fun TrafficGraph(
 ) {
     val downColor = MaterialTheme.colorScheme.primary
     val upColor = MaterialTheme.colorScheme.secondary
+    val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)
     val linePath = remember { Path() }
     val upPath = remember { Path() }
     val fillPath = remember { Path() }
@@ -282,18 +176,32 @@ fun TrafficGraph(
                 .height(NL.graphHeight)
         ) {
             if (downSamples.size < 2) return@Canvas
-            val maxVal = animatedMax.coerceAtLeast(1024f)
+            // New peaks must fit, even on the first frame of a scale change.
+            val maxVal = max(animatedMax, targetMax)
             val stepX = size.width / (downSamples.size - 1)
             val padY = 4.dp.toPx()
             val usableH = size.height - padY * 2
 
-            linePath.reset()
-            fillPath.reset()
-            downSamples.forEachIndexed { idx, value ->
-                val x = idx * stepX
-                val y = size.height - padY - (value / maxVal) * usableH
-                if (idx == 0) linePath.moveTo(x, y) else linePath.lineTo(x, y)
+            for (i in 0..3) {
+                val y = padY + usableH * i / 3
+                drawLine(grid, Offset(0f,y), Offset(size.width,y), .7.dp.toPx())
             }
+            fun trace(path: Path, data: List<Long>, step: Float): Offset {
+                path.reset()
+                var end = Offset.Zero
+                data.forEachIndexed { idx, value ->
+                    val x = idx * step
+                    val y = size.height - padY - (value / maxVal).coerceIn(0f,1f) * usableH
+                    if (idx == 0) path.moveTo(x,y) else {
+                        val mid = x - step / 2f
+                        path.cubicTo(mid,end.y,mid,y,x,y)
+                    }
+                    end = Offset(x,y)
+                }
+                return end
+            }
+            val latest = trace(linePath, downSamples, stepX)
+            fillPath.reset()
             fillPath.addPath(linePath)
             fillPath.lineTo(size.width, size.height)
             fillPath.lineTo(0f, size.height)
@@ -308,14 +216,10 @@ fun TrafficGraph(
                 color = downColor,
                 style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             )
+            drawCircle(downColor, 2.8.dp.toPx(), latest.copy(x = latest.x - 2.dp.toPx()))
             if (upSamples.size >= 2) {
-                upPath.reset()
-                val upStepX = size.width / (upSamples.size - 1)
-                upSamples.forEachIndexed { idx, value ->
-                    val x = idx * upStepX
-                    val y = size.height - padY - (value / maxVal) * usableH
-                    if (idx == 0) upPath.moveTo(x, y) else upPath.lineTo(x, y)
-                }
+                val upEnd = trace(upPath, upSamples, size.width / (upSamples.size - 1))
+                drawCircle(upColor, 2.8.dp.toPx(), upEnd.copy(x = upEnd.x - 2.dp.toPx()))
                 drawPath(
                     path = upPath,
                     color = upColor,

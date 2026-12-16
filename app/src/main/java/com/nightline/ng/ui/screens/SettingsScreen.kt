@@ -1,16 +1,17 @@
 package com.nightline.ng.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.nightline.ng.core.design.theme.schemeFor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.components.NLCard
 import com.nightline.ng.core.design.components.formatBytes
 import com.nightline.ng.core.design.components.formatSpeed
@@ -67,19 +69,20 @@ import kotlinx.coroutines.withContext
  */
 internal enum class SettingsPage {
     ROOT, CONNECTION, CORE, ROUTING, PER_APP, AUTOMATION,
-    WIREGUARD, TOR_AETHER, SCANNER, PANEL_INSTALLER,
+    MASQUE, WIREGUARD, TOR_AETHER, PSIPHON, SCANNER, PANEL_INSTALLER,
     APPEARANCE, LOGS, ENGINES, BACKUP, ABOUT
 }
 
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     store: NightLineStore,
     settings: AppSettings,
     connectionState: ConnectionState,
-    engineManager: MultiCoreEngineManager
+    engineManager: MultiCoreEngineManager,
+    initialPage: SettingsPage = SettingsPage.ROOT
 ) {
     val isFa = settings.isPersian
-    var page by remember { mutableStateOf(SettingsPage.ROOT) }
+    var page by remember(initialPage) { mutableStateOf(initialPage) }
 
     fun title(target: SettingsPage): String = when (target) {
         SettingsPage.ROOT -> L(isFa, "تنظیمات", "Settings")
@@ -88,8 +91,10 @@ fun SettingsScreen(
         SettingsPage.ROUTING -> L(isFa, "مسیریابی", "Routing")
         SettingsPage.PER_APP -> L(isFa, "برنامه‌ها", "Per-app")
         SettingsPage.AUTOMATION -> L(isFa, "تست و خودکار", "Tests and automation")
+        SettingsPage.MASQUE -> "MASQUE"
         SettingsPage.WIREGUARD -> "WireGuard"
         SettingsPage.TOR_AETHER -> "Tor / Aether"
+        SettingsPage.PSIPHON -> L(isFa, "سایفون", "Psiphon")
         SettingsPage.SCANNER -> L(isFa, "اندپوینت‌ها", "Endpoints")
         SettingsPage.PANEL_INSTALLER -> L(isFa, "پنل NightLine", "NightLine panel")
         SettingsPage.APPEARANCE -> L(isFa, "ظاهر و زبان", "Appearance")
@@ -114,7 +119,7 @@ fun SettingsScreen(
             ) {
                 IconButton(onClick = { page = SettingsPage.ROOT }) {
                     Icon(
-                        NLIcons.Back,
+                        Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = L(isFa, "بازگشت", "Back")
                     )
                 }
@@ -128,38 +133,25 @@ fun SettingsScreen(
             }
         }
 
-        // One quiet page transition; reduced motion gets none. The app
-        // picker and the log own their LazyColumn.
-        AnimatedContent(
-            targetState = page,
-            modifier = Modifier.weight(1f),
-            transitionSpec = {
-                if (settings.reducedMotion) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    (fadeIn(tween(NL.animPage)) +
-                        slideInHorizontally(tween(NL.animPage)) { it / 24 }) togetherWith
-                        fadeOut(tween(NL.animFast * 2))
-                }
-            },
-            label = "settingsPage"
-        ) { shown ->
-        when (shown) {
-            SettingsPage.PER_APP -> PerAppPicker(store, settings, Modifier.fillMaxSize())
-            SettingsPage.LOGS -> LogScreen(settings, connectionState, Modifier.fillMaxSize())
+        // The app picker and the log own their LazyColumn.
+        when (page) {
+            SettingsPage.PER_APP -> PerAppPicker(store, settings, Modifier.weight(1f))
+            SettingsPage.LOGS -> LogScreen(settings, connectionState, Modifier.weight(1f))
             else -> Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(NL.space12)
             ) {
-                when (shown) {
+                when (page) {
                     SettingsPage.ROOT -> SettingsIndex(settings, ::title) { page = it }
                     SettingsPage.CONNECTION -> ConnectionSettings(store, settings)
                     SettingsPage.CORE -> CoreSettings(store, settings)
                     SettingsPage.ROUTING -> RoutingSettings(store, settings)
                     SettingsPage.AUTOMATION -> AutomationSettings(store, settings, connectionState)
                     SettingsPage.APPEARANCE -> AppearanceSettings(store, settings)
+                    SettingsPage.MASQUE -> MasqueSettings(store, settings)
                     SettingsPage.WIREGUARD -> WireGuardSettings(store, settings)
                     SettingsPage.TOR_AETHER -> TorAetherSettings(store, settings)
+                    SettingsPage.PSIPHON -> PsiphonScreen(store, settings)
                     SettingsPage.PANEL_INSTALLER -> PanelInstallerSettings(store, settings)
                     SettingsPage.SCANNER -> EndpointSettings(store, settings, engineManager)
                     SettingsPage.ENGINES -> EngineSettings(settings, engineManager)
@@ -169,7 +161,6 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(NL.space16))
             }
-        }
         }
     }
 }
@@ -203,8 +194,10 @@ private fun SettingsIndex(
             SettingsPage.AUTOMATION to null
         ),
         L(isFa, "موتورها", "Engines") to listOf(
+            SettingsPage.MASQUE to "${settings.masqueTransport} · ${settings.masqueConnectPort}",
             SettingsPage.WIREGUARD to null,
             SettingsPage.TOR_AETHER to null,
+            SettingsPage.PSIPHON to "Psiphon · 2.0.44",
             SettingsPage.SCANNER to null,
             SettingsPage.PANEL_INSTALLER to null
         ),
@@ -224,25 +217,9 @@ private fun SettingsIndex(
         NLCard {
             rows.forEachIndexed { index, (target, value) ->
                 if (index > 0) HorizontalDivider()
-                NavRow(
-                    title(target), value,
-                    icon = when (target) {
-                        SettingsPage.CONNECTION -> NLIcons.Power
-                        SettingsPage.CORE -> NLIcons.Core
-                        SettingsPage.ROUTING -> NLIcons.Route
-                        SettingsPage.PER_APP -> NLIcons.Apps
-                        SettingsPage.AUTOMATION -> NLIcons.Gauge
-                        SettingsPage.WIREGUARD -> NLIcons.Key
-                        SettingsPage.TOR_AETHER -> NLIcons.Tunnel
-                        SettingsPage.SCANNER -> NLIcons.Target
-                        SettingsPage.PANEL_INSTALLER -> NLIcons.Panel
-                        SettingsPage.APPEARANCE -> NLIcons.Home
-                        SettingsPage.LOGS -> NLIcons.Log
-                        SettingsPage.ENGINES -> NLIcons.Nodes
-                        SettingsPage.BACKUP -> NLIcons.Backup
-                        else -> NLIcons.Info
-                    }
-                ) { open(target) }
+                NavRow(title(target), value, leading = if (target == SettingsPage.PSIPHON) {
+                    { PsiphonIcon(Modifier.padding(end = NL.space12).size(32.dp)) }
+                } else null) { open(target) }
             }
         }
     }
@@ -335,26 +312,6 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
                 else L(isFa, "فقط یک IP.", "One IP only.")
             },
             onSave = { value -> store.updateSettings { it.copy(dnsServer = value) } }
-        )
-        Spacer(modifier = Modifier.height(NL.space8))
-        SavedTextField(
-            fieldKey = "secondaryDnsUrl",
-            label = L(isFa, "DoH دوم · Xray", "Second DoH · Xray"),
-            initial = settings.secondaryDnsUrl,
-            isFa = isFa,
-            validate = { value ->
-                if (value.isEmpty() ||
-                    (value.length <= 300 && value.startsWith("https://") && isHttpUrl(value))
-                ) null else L(isFa, "خالی یا نشانی HTTPS.", "Blank or an HTTPS address.")
-            },
-            onSave = { value -> store.updateSettings { it.copy(secondaryDnsUrl = value) } }
-        )
-        SettingSwitch(
-            title = L(isFa, "بدون کش DNS · Xray", "Disable DNS cache · Xray"),
-            checked = settings.dnsDisableCache,
-            onCheckedChange = { value ->
-                store.updateSettings { it.copy(dnsDisableCache = value) }
-            }
         )
         Spacer(modifier = Modifier.height(NL.space12))
         OutlinedTextField(
@@ -456,59 +413,12 @@ private fun CoreSettings(store: NightLineStore, settings: AppSettings) {
                 store.updateSettings { it.copy(tcpFastOpen = value) }
             }
         )
-        SettingSwitch(
-            title = L(isFa, "مسدودسازی UDP 443", "Block UDP 443"),
-            checked = settings.blockUdp443,
-            onCheckedChange = { value ->
-                store.updateSettings { it.copy(blockUdp443 = value) }
-            }
-        )
         Spacer(modifier = Modifier.height(NL.space8))
         Text(L(isFa, "سطح لاگ هسته", "Core log level"), style = MaterialTheme.typography.bodyLarge)
         ChoiceChips(
             options = listOf("debug", "info", "warning", "error", "none").map { it to it },
             selected = settings.logLevel,
             onSelected = { level -> store.updateSettings { it.copy(logLevel = level) } }
-        )
-    }
-
-    NLCard(title = L(isFa, "مهلت‌های Xray", "Xray timeouts")) {
-        SavedIntField(
-            fieldKey = "xrayHandshakeSeconds",
-            label = L(isFa, "دست‌دادن (ثانیه)", "Handshake (s)"),
-            initial = settings.xrayHandshakeSeconds,
-            range = 0..300,
-            isFa = isFa,
-            helper = L(isFa, "۰ = پیش‌فرض هسته · ۱ تا ۳۰۰", "0 = core default · 1..300"),
-            onSave = { value ->
-                store.updateSettings { it.copy(xrayHandshakeSeconds = value) }
-            }
-        )
-        Spacer(modifier = Modifier.height(NL.space8))
-        SavedIntField(
-            fieldKey = "xrayConnIdleSeconds",
-            label = L(isFa, "بیکاری اتصال (ثانیه)", "Connection idle (s)"),
-            initial = settings.xrayConnIdleSeconds,
-            range = 0..3600,
-            isFa = isFa,
-            helper = L(isFa, "۰ = پیش‌فرض هسته · ۱ تا ۳۶۰۰", "0 = core default · 1..3600"),
-            onSave = { value ->
-                store.updateSettings { it.copy(xrayConnIdleSeconds = value) }
-            }
-        )
-        Spacer(modifier = Modifier.height(NL.space8))
-        SavedTextField(
-            fieldKey = "httpHeaderUserAgent",
-            label = "HTTP User-Agent · Xray",
-            initial = settings.httpHeaderUserAgent,
-            isFa = isFa,
-            validate = { value ->
-                if (value.length <= 300 && value.none { it.isISOControl() }) null
-                else L(isFa, "حداکثر ۳۰۰ نویسه.", "At most 300 characters.")
-            },
-            onSave = { value ->
-                store.updateSettings { it.copy(httpHeaderUserAgent = value) }
-            }
         )
     }
 
@@ -839,7 +749,7 @@ private fun AutomationSettings(
             onCheckedChange = { value -> store.updateSettings { it.copy(autoFallback = value) } }
         )
         SettingSwitch(
-            title = L(isFa, "کشور خروجی آنلاین", "Online exit country"),
+            title = L(isFa, "IP و کشور خروجی از ipwho.is", "Exit IP and country via ipwho.is"),
             checked = settings.onlineCountryLookup,
             onCheckedChange = { value ->
                 store.updateSettings { it.copy(onlineCountryLookup = value) }
@@ -890,19 +800,26 @@ private fun AppearanceSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
     NLCard(title = L(isFa, "تم", "Theme")) {
         AppThemeStyle.entries.forEach { style ->
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (isFa) style.titleFa else style.titleEn,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                RadioButton(
-                    selected = settings.themeName == style.name,
-                    onClick = { store.updateSettings { it.copy(themeName = style.name) } }
-                )
+            val palette = remember(style) { schemeFor(style) }
+            val current = settings.themeName == style.name
+            Row(Modifier.fillMaxWidth().heightIn(min = 62.dp)
+                .selectable(selected = current, role = Role.RadioButton,
+                    onClick = { store.updateSettings { it.copy(themeName = style.name) } }),
+                verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.padding(end = NL.space12).size(60.dp, 40.dp)) {
+                    val radius = CornerRadius(10.dp.toPx())
+                    drawRoundRect(Brush.linearGradient(listOf(palette.background, palette.primaryContainer)), cornerRadius = radius)
+                    val r = size.height * .20f
+                    listOf(palette.secondary,palette.onSurface,palette.primary).forEachIndexed { i,color ->
+                        val p = Offset(size.width * (.28f + i*.22f), size.height*.5f)
+                        drawCircle(palette.background,r+1.5.dp.toPx(),p)
+                        drawCircle(color,r,p)
+                    }
+                    drawRoundRect(palette.outline.copy(.62f),cornerRadius = radius, style = Stroke(1.dp.toPx()))
+                }
+                Text(if (isFa) style.titleFa else style.titleEn, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f))
+                RadioButton(selected = current, onClick = null)
             }
         }
     }

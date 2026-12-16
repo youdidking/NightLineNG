@@ -1,5 +1,6 @@
 package com.nightline.ng.network.vpn
 
+import com.nightline.ng.engines.api.label
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,10 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
@@ -85,7 +82,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *    session error. A native crash below Kotlin cannot be caught, which
  *    is why a stage line is logged (and on disk) BEFORE each native call.
  */
-open class NightLineVpnService : VpnService() {
+abstract class NightLineVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessionMutex = Mutex()
@@ -102,46 +99,29 @@ open class NightLineVpnService : VpnService() {
     private var awgHandle: Int? = null
     private var awgHandshakeLogged = false
 
-    /** Set first in onDestroy; checked under [nativeGate] before any native
-     *  start, so a session job that was mid-start when the service died can
-     *  never hand a closed (and possibly reused) TUN fd to native code. */
-    @Volatile private var destroyed = false
-    private val nativeGate = Any()
-
     private var connectJob: Job? = null
     private var trafficJob: Job? = null
     private var watchdogJob: Job? = null
-    private val json = Json { ignoreUnknownKeys = true }
 
     /** An expected, user-visible refusal; the message is the session error. */
     private class SessionFailure(message: String) : Exception(message)
 
-    private data class StartRequest(
-        val profileJson: String,
+    protected data class StartRequest(
+        val profile: ProfileConfig,
         val options: RuntimeOptions,
-        val chainProfileJson: String?
+        val chain: ProfileConfig?
     )
 
     companion object {
         const val ACTION_START = "com.nightline.ng.action.START_VPN"
         const val ACTION_STOP = "com.nightline.ng.action.STOP_VPN"
-        const val EXTRA_PROFILE_JSON = "extra_profile_json"
-        const val EXTRA_ROUTING_PRESET = "extra_routing_preset"
-        const val EXTRA_MTU = "extra_mtu"
+        const val EXTRA_ID = "profile_id"
+        const val EXTRA_PROXY = "proxy_only"
         const val EXTRA_FRAGMENT = "extra_fragment"
-
-        /** RuntimeOptions as JSON. When present it wins over the legacy extras. */
-        const val EXTRA_OPTIONS_JSON = "extra_options_json"
-
-        /** Optional chain hop, a ProfileConfig as JSON. */
-        const val EXTRA_CHAIN_PROFILE_JSON = "extra_chain_profile_json"
-
-        /** App-private file holding the three JSON texts, for a profile too
-         *  large for an Intent: Binder transactions cap near 1 MiB for the
-         *  whole process, and a big raw JSON config in extras crashes the
-         *  caller with TransactionTooLargeException before the service ever
-         *  runs. Read once here, then deleted. */
-        const val EXTRA_REQUEST_FILE = "extra_request_file"
+        private val _runningProfile = MutableStateFlow<ProfileConfig?>(null)
+        val runningProfile = _runningProfile.asStateFlow()
+        private val _runningPort = MutableStateFlow<Int?>(null)
+        val runningPort = _runningPort.asStateFlow()
         const val CHANNEL_ID = "nightline_vpn_channel"
         const val NOTIFICATION_ID = 1001
 
@@ -206,15 +186,7 @@ open class NightLineVpnService : VpnService() {
         }
     }
 
-    /**
-     * System start with no app extras (always-on after reboot/upgrade, or a
-     * sticky restart). The app module overrides this to rebuild the session
-     * from stored settings/profile; this module cannot see the store.
-     * Null = no handler; failure carries the user-visible reason. Called
-     * off the main thread, inside the session job, and guarded: a store
-     * that throws is a session error, not a crash in onStartCommand.
-     */
-    protected open fun systemStartIntent(): Result<Intent>? = null
+    protected abstract fun loadRequest(intent: Intent?): StartRequest
 
     private fun refreshSystemMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -228,27 +200,13 @@ open class NightLineVpnService : VpnService() {
         // This service can be the first thing in the process (always-on,
         // boot, tile); the log and the crash handler must exist before it.
         LogBus.init(this)
-        // onCreate throwing is a process crash with no session error at all.
-        // A manager that could not be built is reported by the session job
-        // instead (cleanup already checks isInitialized), and a refused
-        // notification channel must not take the service down either.
-        runCatching { engineManager = MultiCoreEngineManager(applicationContext) }
-            .onFailure { LogBus.log("VpnService", "Engine manager failed to initialise: ${it.message}", "ERROR") }
-        runCatching { createNotificationChannel() }
-            .onFailure { LogBus.log("VpnService", "Notification channel failed: ${it.message}", "ERROR") }
+        engineManager = MultiCoreEngineManager(applicationContext)
+        createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogBus.init(this)
         if (intent?.action == ACTION_STOP) {
-            // Our callers stop with startService, but a stop that ever arrives
-            // through startForegroundService still owes the system a prompt
-            // startForeground: stopSelf() alone does not cancel that contract
-            // on API 31+, the system crashes the process seconds later
-            // (ForegroundServiceDidNotStartInTimeException). v2rayNG's
-            // ensureForeground() runs first in onStartCommand for the same
-            // reason. A refusal here is not a session error; we are stopping.
-            startForegroundCompat(buildNotification("Stopping..."), reportError = false)
             requestStop("stop requested")
             return START_NOT_STICKY
         }
@@ -257,22 +215,14 @@ open class NightLineVpnService : VpnService() {
         // before any decoding or coroutine work, even on a bad intent. A
         // refused foreground start (API 34/35 type rules, an OEM battery
         // manager) is a reported error, never an uncaught crash.
-        if (!startForegroundCompat(buildNotification("Connecting..."))) {
+        val ownIntent = intent?.takeIf { it.action == ACTION_START }
+        val proxyOnly = ownIntent?.getBooleanExtra(EXTRA_PROXY, false) == true
+        if (!startForegroundCompat(buildNotification("Connecting..."), proxyOnly)) {
             stopSelf()
             return START_NOT_STICKY
         }
         refreshSystemMode()
 
-        // Our own starts always carry EXTRA_PROFILE_JSON; anything else is a
-        // system start (always-on / sticky restart), per the official VPN
-        // guide's flag-your-own-intents rule. Only the small options JSON is
-        // decoded here, to know the mode; the profile and any system-start
-        // rebuild happen in the session job.
-        val ownIntent = intent?.takeIf {
-            it.getStringExtra(EXTRA_PROFILE_JSON) != null ||
-                it.getStringExtra(EXTRA_REQUEST_FILE) != null
-        }
-        val ownRequest = ownIntent?.let { runCatching { requestFrom(it) } }
         val gen = generation.incrementAndGet()
         // Cancelled now, not in cleanup: a watchdog holding the mutex for a
         // core restart must not make this start wait out its backoff.
@@ -282,135 +232,35 @@ open class NightLineVpnService : VpnService() {
         connectJob = serviceScope.launch {
             sessionMutex.withLock {
                 if (gen != generation.get()) return@withLock
-                runSession(gen) {
-                    when {
-                        ownRequest != null -> ownRequest.getOrThrow()
-                        else -> requestFrom(
-                            when (val system = systemStartIntent()) {
-                                null -> throw SessionFailure("No profile selected.")
-                                else -> system.getOrElse { err ->
-                                    throw SessionFailure(
-                                        err.message ?: "System start could not rebuild the session."
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
+                runSession(gen) { loadRequest(ownIntent) }
             }
         }
-        // Never sticky. Setup here is asynchronous, so START_STICKY would be
-        // returned before anything is known to work: v2rayNG/PattNG set up
-        // synchronously and are sticky only on success, NOT_STICKY plus
-        // stopSelf on a failed setup "to avoid infinite restart loops", and
-        // NekoBox is NOT_STICKY outright. A native crash mid-start under
-        // START_STICKY is restarted by the system into the same crash, which
-        // reads to the user as an app that keeps crashing; a sticky restart
-        // also carries no extras, so it would rebuild whatever profile is
-        // selected now, not the one that was running. Always-on does not need
-        // it: the VPN framework itself restarts an always-on service.
-        return START_NOT_STICKY
+        return if (proxyOnly) START_NOT_STICKY else START_STICKY
     }
 
-    private fun requestFrom(intent: Intent): StartRequest {
-        // A large request travels as an app-private file, never Binder extras.
-        val fromFile = intent.getStringExtra(EXTRA_REQUEST_FILE)?.let { path ->
-            val file = File(path)
-            val dir = File(filesDir, "session-requests").canonicalFile
-            if (file.canonicalFile.parentFile != dir) {
-                throw SessionFailure("Session request file is outside the app storage.")
+    private fun startForegroundCompat(notification: Notification, proxyOnly: Boolean): Boolean =
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Proxy-only does not request VPN consent, so it cannot
+                // rely on the VPN exemption for a foreground service.
+                startForeground(
+                    NOTIFICATION_ID, notification,
+                    if (proxyOnly) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            val text = runCatching { file.readText() }.getOrElse {
-                throw SessionFailure("Session request file could not be read.")
-            }
-            runCatching { file.delete() }
-            runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse {
-                throw SessionFailure("Session request file is not valid JSON.")
-            }
-        }
-        fun field(name: String): String? =
-            fromFile?.get(name)?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-        val profileJson = field("profile") ?: intent.getStringExtra(EXTRA_PROFILE_JSON)
-            ?: throw SessionFailure("No profile selected.")
-        val optionsJson = field("options") ?: intent.getStringExtra(EXTRA_OPTIONS_JSON)
-        val options = if (optionsJson.isNullOrBlank()) {
-            // Legacy extras, for callers that do not send RuntimeOptions yet.
-            RuntimeOptions(
-                routingPreset = intent.getStringExtra(EXTRA_ROUTING_PRESET) ?: "IRAN_DIRECT",
-                mtu = intent.getIntExtra(EXTRA_MTU, 1280),
-                enableFragment = intent.getBooleanExtra(EXTRA_FRAGMENT, false)
-            )
-        } else {
-            runCatching { json.decodeFromString<RuntimeOptions>(optionsJson) }.getOrElse { err ->
-                throw SessionFailure("Invalid runtime options: ${err.message}")
-            }
-        }
-        return StartRequest(
-            profileJson, options,
-            field("chain") ?: intent.getStringExtra(EXTRA_CHAIN_PROFILE_JSON)
-        )
-    }
-
-    /**
-     * @return false when the system refused the foreground start; the
-     * refusal is already the session error and in the log.
-     */
-    private fun startForegroundCompat(
-        notification: Notification,
-        reportError: Boolean = true
-    ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return runCatching { startForeground(NOTIFICATION_ID, notification) }
-                .onFailure { if (reportError) foregroundRefused(it) }.isSuccess
-        }
-        // API 34+ type rules, the trap the previous build fell into:
-        // systemExempted is only allowed for, among others, an *active* VPN
-        // app (Android's FGS type table; the ServiceInfo source says "Active
-        // VPN apps"). Before the first VPN consent, in proxy-only mode, or
-        // after consent moved to another VPN, startForeground throws
-        // ForegroundServiceTypeNotAllowedException -- and because the caller
-        // used startForegroundService, a caught refusal plus stopSelf can
-        // still end in ForegroundServiceDidNotStartInTimeException, a process
-        // crash seconds after the tap. NekoBox gets away with systemExempted
-        // because it only ever starts a consented VPN; v2rayNG and PattNG,
-        // which also have proxy-only, declare specialUse. So specialUse is
-        // tried first and systemExempted second: whichever the manifest
-        // declares and the system allows wins, and the log says which. The
-        // manifest must declare both types and permissions plus the
-        // specialUse subtype property for the first to be available.
-        var lastError: Throwable? = null
-        for ((type, label) in listOf(
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE to "specialUse",
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED to "systemExempted"
-        )) {
-            val result = runCatching { startForeground(NOTIFICATION_ID, notification, type) }
-            if (result.isSuccess) {
-                LogBus.log("VpnService", "Foreground service up (type=$label, api=${Build.VERSION.SDK_INT}).")
-                return true
-            }
-            lastError = result.exceptionOrNull()
-            LogBus.log(
-                "VpnService",
-                "Foreground type $label refused (${lastError?.javaClass?.simpleName}: ${lastError?.message}).",
-                "ERROR"
-            )
-        }
-        if (reportError) lastError?.let { foregroundRefused(it) }
-        return false
-    }
-
-    private fun foregroundRefused(err: Throwable) {
-        val message = "The system refused the foreground service " +
-            "(${err.javaClass.simpleName}: ${err.message})."
-        _lastError.value = message
-        _serviceState.value = ConnectionState.ERROR
-        LogBus.log("VpnService", message, "ERROR")
-    }
+        }.onFailure { err ->
+            val message = "The system refused the foreground service " +
+                "(${err.javaClass.simpleName}: ${err.message})."
+            _lastError.value = message
+            _serviceState.value = ConnectionState.ERROR
+            LogBus.log("VpnService", message, "ERROR")
+        }.isSuccess
 
     private fun ensureCurrent(gen: Int) {
-        if (destroyed || gen != generation.get()) {
-            throw CancellationException("session superseded")
-        }
+        if (gen != generation.get()) throw CancellationException("session superseded")
     }
 
     private fun stage(gen: Int, mode: String, message: String) =
@@ -461,14 +311,11 @@ open class NightLineVpnService : VpnService() {
                 )
             }
 
-            val profile = runCatching {
-                json.decodeFromString<ProfileConfig>(request.profileJson)
-            }.getOrElse { err -> throw SessionFailure("Invalid profile: ${err.message}") }
-            val chainProfile = request.chainProfileJson?.takeIf { it.isNotBlank() }?.let { text ->
-                runCatching { json.decodeFromString<ProfileConfig>(text) }
-                    .getOrElse { err -> throw SessionFailure("Invalid chain profile: ${err.message}") }
-            }
-            val name = profile.name.trim().ifBlank { "NightLineNG" }.take(80)
+            val profile = request.profile
+            val chainProfile = request.chain
+            _runningProfile.value = profile
+            _runningPort.value = options.socksPort
+            val name = profile.label.trim().ifBlank { "NightLineNG" }.take(80)
             stage(
                 gen, mode,
                 "start: profile=$name engine=${profile.preferredEngine.displayName} " +
@@ -524,13 +371,13 @@ open class NightLineVpnService : VpnService() {
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
-        val isTor = profile.kind == ProfileKind.TOR || profile.preferredEngine == EngineType.TOR
+        val tcpOnly = profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
         val useTun2Socks = options.tunBridge == "TUN2SOCKS"
-        if (isTor && useTun2Socks && !proxyOnly) {
+        if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
             // DNS would simply die. Refused, not silently switched.
             throw SessionFailure(
-                "Tor needs the hev bridge (mapdns): Tor carries no UDP and tun2socks " +
+                "This profile needs the hev bridge (mapdns). The SOCKS listener is TCP only and tun2socks " +
                     "cannot resolve DNS through it. Pick hev in Connection settings."
             )
         }
@@ -567,7 +414,7 @@ open class NightLineVpnService : VpnService() {
         //    a configuration problem (per-app) is not retried, because the
         //    same settings would refuse again.
         var ipv6Used = options.enableIpv6
-        var tun = establishTun(name, mtu, options, ipv6Used, isTor)
+        var tun = establishTun(name, mtu, options, ipv6Used, tcpOnly)
         tun.problem?.let { throw SessionFailure(it) }
         if (tun.pfd == null && ipv6Used) {
             LogBus.log(
@@ -577,7 +424,7 @@ open class NightLineVpnService : VpnService() {
                 "ERROR"
             )
             ipv6Used = false
-            tun = establishTun(name, mtu, options, false, isTor)
+            tun = establishTun(name, mtu, options, false, tcpOnly)
             tun.problem?.let { throw SessionFailure(it) }
         }
         val pfd = tun.pfd ?: throw SessionFailure(
@@ -591,10 +438,7 @@ open class NightLineVpnService : VpnService() {
         //    it is the last thing the persistent log can prove.
         if (useTun2Socks) {
             stage(gen, mode, "bridge: starting tun2socks (fd=${pfd.fd}, mtu=$mtu, socks=127.0.0.1:${options.socksPort})")
-            val rc = synchronized(nativeGate) {
-                ensureCurrent(gen)
-                Tun2SocksNative.start(pfd.fd, mtu, options.socksPort)
-            }
+            val rc = Tun2SocksNative.start(pfd.fd, mtu, options.socksPort)
             if (rc != 0) {
                 throw SessionFailure(
                     "tun2socks bridge failed to start: " +
@@ -609,7 +453,7 @@ open class NightLineVpnService : VpnService() {
                 "[$mode #$gen] running. No mapdns: DNS is UDP to the configured server through the core."
             )
         } else {
-            startHev(gen, mode, pfd.fd, mtu, options, ipv6Used, isTor)
+            startHev(gen, mode, pfd.fd, mtu, options, ipv6Used, tcpOnly)
         }
 
         _serviceState.value = ConnectionState.CONNECTED
@@ -635,7 +479,7 @@ open class NightLineVpnService : VpnService() {
         mtu: Int,
         options: RuntimeOptions,
         ipv6Used: Boolean,
-        isTor: Boolean
+        tcpOnly: Boolean
     ) {
         val hevLog = File(filesDir, "hev_tproxy.log")
         if (hevLog.length() > 128L * 1024L) runCatching { hevLog.delete() }
@@ -659,7 +503,7 @@ open class NightLineVpnService : VpnService() {
                 "  udp: 'udp'"
             )
         )
-        if (isTor) {
+        if (tcpOnly) {
             // Exact keys from hev conf/main.yml at the pinned SHA.
             lines.addAll(
                 listOf(
@@ -671,7 +515,7 @@ open class NightLineVpnService : VpnService() {
                     "  cache-size: 10000"
                 )
             )
-            LogBus.log("Tor", "TCP only through Tor; DNS via hev mapdns, other UDP does not go through Tor.")
+            LogBus.log("hev", "TCP only. DNS uses mapdns. Other UDP is unavailable.")
         }
         lines.addAll(
             listOf(
@@ -685,11 +529,7 @@ open class NightLineVpnService : VpnService() {
             .getOrElse { err -> throw SessionFailure("Could not write the hev config: ${err.message}") }
 
         stage(gen, mode, "bridge: starting hev-socks5-tunnel (fd=$fd, mtu=$mtu, socks=127.0.0.1:${options.socksPort})")
-        val hevStarted = synchronized(nativeGate) {
-            ensureCurrent(gen)
-            TProxyService.TProxyStartService(hevConfig.absolutePath, fd)
-        }
-        if (!hevStarted) {
+        if (!TProxyService.TProxyStartService(hevConfig.absolutePath, fd)) {
             throw SessionFailure(
                 "hev refused to start (a tunnel is already running, or its worker " +
                     "thread could not be created)."
@@ -839,15 +679,8 @@ open class NightLineVpnService : VpnService() {
         // the call, and then the detached fd is still ours to close.
         val detached = pfd.detachFd()
         val handle = try {
-            synchronized(nativeGate) {
-                if (destroyed) throw CancellationException("service destroyed")
-                AmneziaWgNative.turnOn("nightline-awg", detached, settings)
-            }
+            AmneziaWgNative.turnOn("nightline-awg", detached, settings)
         } catch (err: LinkageError) {
-            runCatching { ParcelFileDescriptor.adoptFd(detached).close() }
-            throw err
-        } catch (err: CancellationException) {
-            // Destroyed before native ever saw the fd: still ours to close.
             runCatching { ParcelFileDescriptor.adoptFd(detached).close() }
             throw err
         }
@@ -1019,40 +852,20 @@ open class NightLineVpnService : VpnService() {
                 if (gen != generation.get() ||
                     _serviceState.value != ConnectionState.CONNECTED
                 ) break
-                // A watchdog tick must never crash the process it supervises:
-                // an uncaught throwable in this SupervisorJob launch would.
-                val tick = runCatching { watchdogTick(gen, mode, profile, options, chainProfile) }
-                tick.exceptionOrNull()?.let { err ->
-                    if (err is CancellationException) throw err
-                    LogBus.log("VpnService", "Watchdog tick failed (${err.javaClass.simpleName}: ${err.message}).", "ERROR")
-                }
-                if (tick.getOrDefault(true)) continue else break
-            }
-        }
-    }
-
-    /** One watchdog look; false ends the watchdog (a failure was requested). */
-    private suspend fun watchdogTick(
-        gen: Int,
-        mode: String,
-        profile: ProfileConfig,
-        options: RuntimeOptions,
-        chainProfile: ProfileConfig?
-    ): Boolean {
-        run {
                 if (hevRunning &&
                     !runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(false)
                 ) {
                     requestFailure(gen, mode, "The hev TUN bridge stopped; the session was ended instead of left connected over a dead tunnel.")
-                    return false
+                    break
                 }
                 if (tun2SocksRunning &&
                     !runCatching { Tun2SocksNative.isRunning() }.getOrDefault(false)
                 ) {
                     requestFailure(gen, mode, "The tun2socks bridge stopped; the session was ended instead of left connected over a dead tunnel.")
-                    return false
+                    break
                 }
-                if (engineManager.isSessionAlive()) return true
+                if (engineManager.isSessionAlive()) continue
+                // Reflect downtime instead of claiming that the session is connected.
                 // The restart is a session transition like any other: under
                 // the mutex, so a stop cannot clean up halfway through it.
                 // A stop or newer start cancels this job first, so holding
@@ -1061,6 +874,7 @@ open class NightLineVpnService : VpnService() {
                     if (gen != generation.get() ||
                         _serviceState.value != ConnectionState.CONNECTED
                     ) return@withLock true
+                    _serviceState.value = ConnectionState.VERIFYING_DATAPATH
                     var ok = false
                     for (attempt in 1..5) {
                         if (gen != generation.get()) break
@@ -1073,6 +887,8 @@ open class NightLineVpnService : VpnService() {
                             Result.failure(err)
                         }
                         if (result.isSuccess) {
+                            ensureCurrent(gen)
+                            _serviceState.value = ConnectionState.CONNECTED
                             ok = true
                             LogBus.log("VpnService", "[$mode #$gen] core reconnected on attempt $attempt.")
                             break
@@ -1087,21 +903,16 @@ open class NightLineVpnService : VpnService() {
                 }
                 if (!recovered && gen == generation.get()) {
                     requestFailure(gen, mode, "The core stopped and five reconnect attempts failed.")
-                    return false
+                    break
                 }
+            }
         }
-        return true
     }
 
     private fun requestFailure(gen: Int, mode: String, message: String) {
         serviceScope.launch {
-            runCatching {
-                sessionMutex.withLock {
-                    if (gen == generation.get()) failLocked(gen, mode, message)
-                }
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                LogBus.log("VpnService", "Session failure handling failed: ${err.message}", "ERROR")
+            sessionMutex.withLock {
+                if (gen == generation.get()) failLocked(gen, mode, message)
             }
         }
     }
@@ -1143,6 +954,8 @@ open class NightLineVpnService : VpnService() {
                     LogBus.log("VpnService", "core stop failed: ${err.message}", "ERROR")
                 }
         }
+        _runningProfile.value = null
+        _runningPort.value = null
         _trafficStats.value = TrafficStats()
         _connectedSince.value = null
         _downlinkHistory.value = List(HISTORY_SIZE) { 0L }
@@ -1186,7 +999,8 @@ open class NightLineVpnService : VpnService() {
         // already gone system-side, everything of ours still stops in order.
         LogBus.log("VpnService", "VPN consent revoked by the system.", "ERROR")
         requestStop("revoked")
-        super.onRevoke()
+        // The default implementation calls stopSelf() immediately, racing
+        // requestStop's async TUN teardown. requestStop stops us on completion.
     }
 
     override fun onDestroy() {
@@ -1194,21 +1008,10 @@ open class NightLineVpnService : VpnService() {
         // synchronous and best-effort: native bridges and the TUN here,
         // core processes destroyed without waiting. The normal stop path
         // has already done all of it in order and this finds nothing.
-        destroyed = true
         generation.incrementAndGet()
         connectJob?.cancel()
         trafficJob?.cancel()
         watchdogJob?.cancel()
-        // Under the same gate as every native start: a start either finished
-        // before this teardown (and is stopped here) or sees destroyed and
-        // never crosses into native with the fd closed below.
-        synchronized(nativeGate) { teardownNativeNow() }
-        if (::engineManager.isInitialized) runCatching { engineManager.stopSessionNow() }
-        serviceScope.cancel()
-        super.onDestroy()
-    }
-
-    private fun teardownNativeNow() {
         awgHandle?.let { runCatching { AmneziaWgNative.turnOff(it) } }
         awgHandle = null
         if (hevRunning) {
@@ -1222,6 +1025,17 @@ open class NightLineVpnService : VpnService() {
         }
         runCatching { tunInterface?.close() }
         tunInterface = null
+        if (::engineManager.isInitialized) runCatching { engineManager.stopSessionNow() }
+        serviceScope.cancel()
+        _runningProfile.value = null
+        _runningPort.value = null
+        _downlinkHistory.value = List(HISTORY_SIZE) { 0L }
+        _uplinkHistory.value = List(HISTORY_SIZE) { 0L }
+        _sessionMode.value = null
+        _connectedSince.value = null
+        _trafficStats.value = TrafficStats()
+        if (_serviceState.value != ConnectionState.ERROR) _serviceState.value = ConnectionState.DISCONNECTED
+        super.onDestroy()
     }
 
     private fun startTrafficSampler(gen: Int, mode: String, profileName: String) {
@@ -1233,17 +1047,21 @@ open class NightLineVpnService : VpnService() {
             var prevTx = AndroidTrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
             val startRx = prevRx
             val startTx = prevTx
+            var sampleAt = SystemClock.elapsedRealtime()
 
-            while (isActive && gen == generation.get() &&
-                _serviceState.value == ConnectionState.CONNECTED
-            ) {
+            // Keep history and the same time base while the watchdog rebuilds
+            // the SOCKS core. Cleanup cancels this job on stop or failure.
+            while (isActive && gen == generation.get()) {
                 delay(1000L)
                 // A sampler tick must never be able to end the session.
                 runCatching {
                     val curRx = AndroidTrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
                     val curTx = AndroidTrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
-                    val dl = (curRx - prevRx).coerceAtLeast(0L)
-                    val ul = (curTx - prevTx).coerceAtLeast(0L)
+                    val now = SystemClock.elapsedRealtime()
+                    val interval = (now - sampleAt).coerceAtLeast(1L)
+                    sampleAt = now
+                    val dl = (curRx - prevRx).coerceAtLeast(0L) * 1000L / interval
+                    val ul = (curTx - prevTx).coerceAtLeast(0L) * 1000L / interval
                     prevRx = curRx
                     prevTx = curTx
 
@@ -1268,25 +1086,17 @@ open class NightLineVpnService : VpnService() {
                     _downlinkHistory.value = (_downlinkHistory.value.drop(1) + dl)
                     _uplinkHistory.value = (_uplinkHistory.value.drop(1) + ul)
                     val label = if (mode == MODE_PROXY_ONLY) "Proxy only" else "VPN"
-                    updateNotification("$label · $profileName · ↓${dl / 1024}KB/s ↑${ul / 1024}KB/s")
+                    if (_serviceState.value == ConnectionState.CONNECTED) {
+                        updateNotification("$label · $profileName · ↓${dl / 1024}KB/s ↑${ul / 1024}KB/s")
+                    } else {
+                        updateNotification("Reconnecting · $profileName")
+                    }
                 }
             }
         }
     }
 
-    private fun buildNotification(statusText: String): Notification =
-        runCatching { buildNotificationInternal(statusText) }.getOrElse {
-            // A PendingIntent or package-manager refusal must not crash
-            // onStartCommand before the foreground contract is fulfilled.
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("NightLineNG")
-                .setContentText(statusText)
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setOngoing(true)
-                .build()
-        }
-
-    private fun buildNotificationInternal(statusText: String): Notification {
+    private fun buildNotification(statusText: String): Notification {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val contentPending = launchIntent?.let {
             PendingIntent.getActivity(
@@ -1302,11 +1112,11 @@ open class NightLineVpnService : VpnService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("NightLineNG")
             .setContentText(statusText)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(contentPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPending)
+            .addAction(0, "Stop", stopPending)
             .build()
     }
 

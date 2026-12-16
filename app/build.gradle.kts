@@ -11,10 +11,11 @@ android {
 
     defaultConfig {
         applicationId = "com.nightline.ng"
+        if (providers.gradleProperty("nightlinePreview").isPresent) applicationIdSuffix = ".preview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -75,6 +76,7 @@ android {
 }
 
 dependencies {
+    implementation(files("../engines/manager/libs/ca.psiphon.aar"))
     implementation(project(":core:design"))
     implementation(project(":core:smartconnect"))
     implementation(project(":engines:api"))
@@ -105,4 +107,18 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// Optional host-side rendering smoke test. Never packaged in the app.
+if (providers.gradleProperty("uiSmoke").isPresent) {
+    android.sourceSets.getByName("test").java.srcDir("src/uiSmoke/java")
+    android.testOptions.unitTests.isIncludeAndroidResources = true
+    dependencies { testImplementation("org.robolectric:robolectric:4.14.1") }
+    tasks.withType<Test>().configureEach {
+        maxHeapSize = "1500m"
+        System.getenv("ROBOLECTRIC_SDK_DIR")?.let {
+            systemProperty("robolectric.dependency.dir", it)
+            systemProperty("robolectric.offline", "true")
+        }
+    }
 }

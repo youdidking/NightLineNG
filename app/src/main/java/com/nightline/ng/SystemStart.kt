@@ -9,39 +9,25 @@ import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.LogBus
 import com.nightline.ng.network.vpn.NightLineVpnService
 
-/**
- * The manifest VPN service. All session logic stays in :network:vpn; this
- * subclass only answers a system start (always-on after reboot/upgrade, or
- * a sticky restart, neither of which carries app extras) by rebuilding the
- * session from the stored selected profile and current settings through the
- * same [SessionLauncher] Home uses. No stored snapshot, so changed settings
- * or a deleted chain node are honoured instead of resurrected.
- *
- * Always-on itself is the user's system setting: a normal app cannot turn
- * it on, and DevicePolicyManager.setAlwaysOnVpnPackage is device/profile
- * owner only. Proxy-only is refused here because the system started a VPN;
- * a session with no TUN would silently not be one (and lockdown would block
- * everything). Consent is never bypassed: the system only always-on starts
- * a VPN the user already approved, and boot checks VpnService.prepare.
- */
+/** All callers use the same validated snapshot, including always-on and sticky starts. */
 class NightLineAppVpnService : NightLineVpnService() {
-    override fun systemStartIntent(): Result<Intent> = runCatching { systemStartInternal() }
-        .getOrElse { err ->
-            Result.failure(IllegalStateException("System start failed (${err.javaClass.simpleName}: ${err.message})."))
-        }
-
-    private fun systemStartInternal(): Result<Intent> {
+    override fun loadRequest(intent: Intent?): StartRequest {
         val store = NightLineStore.get(applicationContext)
-        val profile = store.profiles.value.find { it.id == store.selectedProfileId.value }
-            ?: return Result.failure(
-                IllegalStateException("System start: no profile is selected.")
-            )
-        return SessionLauncher.prepare(this, store, profile).mapCatching { prepared ->
-            check(!prepared.proxyOnly) {
-                "System start: proxy-only mode has no TUN; switch to VPN mode for always-on."
-            }
-            prepared.intent
+        val id = if (intent == null) store.selectedProfileId.value else intent.getStringExtra(EXTRA_ID)
+        val profiles = store.profiles.value
+        val profile = profiles.firstOrNull { it.id == id } ?: error("No profile selected.")
+        store.chainError(profile.id)?.let { error(it) }
+        val chain = profile.chainProfileId?.let { hopId ->
+            profiles.find { it.id == hopId } ?: error("The chain node no longer exists.")
         }
+        var options = store.settings.value.toRuntimeOptions(profile.chainProfileId)
+        val proxy = options.operatingMode == MODE_PROXY_ONLY
+        if (intent == null) check(!proxy) { "Always-on needs VPN mode." }
+        else {
+            check(proxy == intent.getBooleanExtra(EXTRA_PROXY, false)) { "Mode changed. Please reconnect." }
+            if (intent.getBooleanExtra(EXTRA_FRAGMENT, false)) options = options.copy(enableFragment = true)
+        }
+        return StartRequest(profile, options, chain)
     }
 }
 

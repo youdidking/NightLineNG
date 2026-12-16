@@ -5,11 +5,6 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
-    <!-- API 34/35: systemExempted only covers an *active* VPN, so a first
-         start before consent, proxy-only, or consent held by another VPN
-         was refused and the unfulfilled foreground contract crashed the
-         process. specialUse is the declared type the service tries first;
-         systemExempted stays as its second attempt. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -57,8 +52,10 @@
         <service
             android:name=".NightLineAppVpnService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|systemExempted"
+            android:foregroundServiceType="systemExempted|specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started loopback SOCKS proxy, active until disconnected by the user." />
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
@@ -67,9 +64,6 @@
             <meta-data
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
                 android:value="true" />
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="VPN and local proxy session: keeps the user-started tunnel and its cores running with a visible notification until the user stops it" />
         </service>
 
         <!-- BOOT_COMPLETED only, not LOCKED_BOOT_COMPLETED: profiles live in

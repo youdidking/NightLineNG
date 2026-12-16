@@ -1,9 +1,6 @@
 package com.nightline.ng.engines.api
 
-import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Context
-import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,7 +124,6 @@ object LogBus {
                     }
                 }
                 installCrashHandlerLocked()
-                recordPreviousExitsLocked(context.applicationContext)
             }
         }.onFailure { err ->
             // Not through log(): if init failed halfway, the plain in-memory
@@ -260,64 +256,6 @@ object LogBus {
         if (!file.isFile || file.length() == 0L) emptyList()
         else file.readLines(Charsets.UTF_8).mapNotNull { decode(it) }
     }.getOrDefault(emptyList())
-
-    private var exitsRecorded = false
-
-    /**
-     * Why the previous process died, from the system itself (API 30+
-     * ApplicationExitInfo). This is the one witness a native crash, an ANR,
-     * a foreground-service timeout or a low-memory kill cannot erase: the
-     * uncaught handler below only sees Kotlin throwables, and a SIGSEGV in a
-     * .so leaves nothing but the stage line before it. New exits since the
-     * last recorded timestamp land in the persistent log once, so the next
-     * start after a crash says what killed the app instead of guessing.
-     * Caller holds [lock]; log() re-enters it on this thread.
-     */
-    private fun recordPreviousExitsLocked(context: Context) {
-        if (exitsRecorded || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        exitsRecorded = true
-        runCatching {
-            val manager = context.getSystemService(ActivityManager::class.java) ?: return
-            val exits = manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
-                .sortedBy { it.timestamp }
-            if (exits.isEmpty()) return
-            val marker = logFile?.parentFile?.let { File(it, "last-exit.txt") }
-            val seen = marker?.let { runCatching { it.readText().trim().toLongOrNull() }.getOrNull() }
-            // First run with this code: only the newest exit, not the whole
-            // history of an older build.
-            val fresh = if (seen == null) exits.takeLast(1)
-            else exits.filter { it.timestamp > seen }
-            for (exit in fresh) {
-                val reason = when (exit.reason) {
-                    ApplicationExitInfo.REASON_CRASH -> "crash"
-                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
-                    ApplicationExitInfo.REASON_ANR -> "ANR"
-                    ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
-                    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "excessive resource use"
-                    ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "initialisation failure"
-                    ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "permission change"
-                    ApplicationExitInfo.REASON_USER_REQUESTED -> "user requested"
-                    ApplicationExitInfo.REASON_USER_STOPPED -> "user stopped"
-                    ApplicationExitInfo.REASON_SIGNALED -> "signaled"
-                    ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "dependency died"
-                    ApplicationExitInfo.REASON_OTHER -> "other"
-                    else -> "reason ${exit.reason}"
-                }
-                val alarming = exit.reason == ApplicationExitInfo.REASON_CRASH ||
-                    exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                    exit.reason == ApplicationExitInfo.REASON_ANR ||
-                    exit.reason == ApplicationExitInfo.REASON_INITIALIZATION_FAILURE
-                log(
-                    "Exit",
-                    "Previous process ended: $reason (status=${exit.status}, " +
-                        "at=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(exit.timestamp))}" +
-                        (exit.description?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: "") + ").",
-                    if (alarming) "ERROR" else "INFO"
-                )
-            }
-            marker?.let { runCatching { it.writeText(exits.last().timestamp.toString()) } }
-        }
-    }
 
     /** Caller holds [lock]. Installed once; chains to the previous handler. */
     private fun installCrashHandlerLocked() {

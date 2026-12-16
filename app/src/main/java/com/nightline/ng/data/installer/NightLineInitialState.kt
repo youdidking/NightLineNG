@@ -1,9 +1,7 @@
 package com.nightline.ng.data.installer
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -208,24 +206,4 @@ internal object NightLineInitialState {
     }
 
     internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
-
-    /**
-     * True when a stored state is this attempt's seed, byte-identical or
-     * already rewritten by the panel itself (a login, a usage flush or a
-     * settings save changes revision/updatedAt between a lost install
-     * response and its retry). Identity is the seed's own subscription
-     * token among the users; a foreign or corrupt document is never ours,
-     * so a retry still refuses to overwrite somebody else's panel.
-     */
-    fun isOwnState(stored: String, seed: Seed): Boolean {
-        if (stored == seed.stateJson) return true
-        val root = runCatching { Json.parseToJsonElement(stored) as? JsonObject }.getOrNull()
-            ?: return false
-        if (root["auth"] !is JsonObject) return false
-        val users = root["users"] as? JsonArray ?: return false
-        return users.any { user ->
-            ((user as? JsonObject)?.get("subToken") as? JsonPrimitive)
-                ?.takeIf { it.isString }?.content == seed.subscriptionToken
-        }
-    }
 }

@@ -3,9 +3,6 @@ package com.nightline.ng
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +13,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -50,9 +56,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.nightline.ng.core.design.components.NLIcons
 import com.nightline.ng.core.design.theme.AppThemeStyle
-import com.nightline.ng.core.design.theme.EnglishTitleStyle
+import com.nightline.ng.core.design.theme.LocalNightStyle
+import com.nightline.ng.core.design.theme.RyeLogoFamily
+import com.nightline.ng.core.design.theme.CinzelLogoFamily
 import com.nightline.ng.core.design.theme.LocalStatusColors
 import com.nightline.ng.core.design.theme.NL
 import com.nightline.ng.core.design.theme.NightLineTheme
@@ -66,6 +73,7 @@ import com.nightline.ng.network.vpn.NightLineVpnService
 import com.nightline.ng.ui.screens.HomeScreen
 import com.nightline.ng.ui.screens.NodesScreen
 import com.nightline.ng.ui.screens.SettingsScreen
+import com.nightline.ng.ui.screens.SettingsPage
 import com.nightline.ng.ui.screens.SubscriptionsScreen
 
 private enum class MainTab(
@@ -74,10 +82,10 @@ private enum class MainTab(
     val labelEn: String,
     val icon: ImageVector
 ) {
-    HOME("home", "خانه", "Home", NLIcons.Home),
-    NODES("nodes", "نودها", "Nodes", NLIcons.Nodes),
-    SUBS("subs", "اشتراک", "Subs", NLIcons.Subscriptions),
-    SETTINGS("settings", "تنظیمات", "Settings", NLIcons.Settings)
+    HOME("home", "خانه", "Home", Icons.Rounded.Home),
+    NODES("nodes", "نودها", "Nodes", Icons.Rounded.Dns),
+    SUBS("subs", "اشتراک", "Subs", Icons.Rounded.RssFeed),
+    SETTINGS("settings", "تنظیمات", "Settings", Icons.Rounded.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -88,49 +96,31 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            pendingIntent?.let { startSessionSafely(it) }
+            pendingIntent?.let { startSafely(it) }
         } else {
-            LogBus.log("App", "VPN consent was not granted.", "ERROR")
+            NightLineVpnService.reportStartError("VPN permission was not granted.")
         }
         pendingIntent = null
     }
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) {
-            LogBus.log("App", "Notification permission denied; the foreground notification stays hidden.", "ERROR")
+    private fun startSafely(intent: Intent) {
+        runCatching { ContextCompat.startForegroundService(this, intent) }.onFailure {
+            NightLineVpnService.reportStartError("Could not start service (${it.javaClass.simpleName}).")
         }
     }
 
-    /**
-     * A refused foreground-service start (background restrictions, an OEM
-     * battery manager, a Binder limit) is a session error the user can read,
-     * never an uncaught crash in a click handler or an activity result.
-     */
-    private fun startSessionSafely(intent: Intent) {
-        runCatching { ContextCompat.startForegroundService(this, intent) }
-            .onFailure { err ->
-                NightLineVpnService.reportStartError(
-                    "The system refused to start the session (${err.javaClass.simpleName}: ${err.message})."
-                )
-            }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putParcelable("pendingConnection", pendingIntent)
+        super.onSaveInstanceState(outState)
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingIntent = savedInstanceState?.getParcelable("pendingConnection")
         // Before anything else: the previous run's log and crash, and the
         // crash handler for this one.
         LogBus.init(applicationContext)
-        // API 33+: without this the foreground notification (and its Stop
-        // action) is silently hidden. Asked once at start; a refusal is
-        // logged, never blocking.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        }
         setContent {
             val context = LocalContext.current
             val store = remember { NightLineStore.get(context.applicationContext) }
@@ -151,34 +141,21 @@ class MainActivity : ComponentActivity() {
             NightLineTheme(themeStyle = themeStyle, isRtl = settings.isPersian, reducedMotion = settings.reducedMotion) {
                 NightLineApp(
                     store = store,
-                    onStartSession = start@{ prepared ->
+                    onStartSession = { prepared ->
                         // Proxy-only opens no TUN, so no VPN consent is asked for.
-                        val prep = if (prepared.proxyOnly) null
-                        else runCatching { VpnService.prepare(this) }.getOrElse { err ->
-                            NightLineVpnService.reportStartError(
-                                "VPN consent could not be checked (${err.javaClass.simpleName})."
-                            )
-                            return@start
-                        }
+                        val prep = if (prepared.proxyOnly) null else VpnService.prepare(this)
                         if (prep != null) {
                             pendingIntent = prepared.intent
-                            runCatching { vpnPermissionLauncher.launch(prep) }
-                                .onFailure { err ->
-                                    pendingIntent = null
-                                    NightLineVpnService.reportStartError(
-                                        "The VPN consent screen could not open (${err.javaClass.simpleName})."
-                                    )
-                                }
+                            vpnPermissionLauncher.launch(prep)
                         } else {
-                            startSessionSafely(prepared.intent)
+                            startSafely(prepared.intent)
                         }
                     },
                     onStopSession = {
                         val intent = Intent(this, NightLineAppVpnService::class.java).apply {
                             action = NightLineVpnService.ACTION_STOP
                         }
-                        runCatching { startService(intent) }
-                            .onFailure { LogBus.log("App", "Stop was refused by the system (${it.javaClass.simpleName}).", "ERROR") }
+                        startService(intent)
                     }
                 )
             }
@@ -209,7 +186,10 @@ private fun NightLineApp(
     val storageWarnings by store.storageWarnings.collectAsState()
 
     var appMessage by remember { mutableStateOf<String?>(null) }
-    val activeProfile = profiles.find { it.id == selectedId }
+    val runningProfile by NightLineVpnService.runningProfile.collectAsState()
+    val runningPort by NightLineVpnService.runningPort.collectAsState()
+    val activeProfile = runningProfile ?: profiles.find { it.id == selectedId }
+    var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -243,24 +223,30 @@ private fun NightLineApp(
 
     Scaffold(
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = NL.pagePadding, vertical = NL.space8)
+                    modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = NL.pagePadding, vertical = NL.space8)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Short English wordmark in Chakra Petch, always LTR; everything
-                        // Persian beside it keeps Vazirmatn from the theme.
-                        Text(
-                            text = "NightLineNG",
-                            style = EnglishTitleStyle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                                Image(painterResource(R.drawable.ic_brand), null, Modifier.size(36.dp).padding(5.dp),
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary))
+                            }
+                            val brand = MaterialTheme.typography.headlineSmall
+                            Text("NightLineNG", style = when (LocalNightStyle.current) {
+                                AppThemeStyle.FRONTIER_DUSK -> brand.copy(fontFamily = RyeLogoFamily,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)
+                                AppThemeStyle.NIGHTLINE_VINTAGE -> brand.copy(fontFamily = CinzelLogoFamily)
+                                else -> brand
+                            },
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
                         Surface(
                             shape = CircleShape,
                             color = when (connState) {
@@ -287,11 +273,12 @@ private fun NightLineApp(
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 MainTab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
                         onClick = {
+                            if (tab == MainTab.SETTINGS) settingsPage = SettingsPage.ROOT
                             navController.navigate(tab.route) {
                                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                                 launchSingleTop = true
@@ -363,6 +350,7 @@ private fun NightLineApp(
                         settings = settings,
                         connectionState = connState,
                         sessionMode = sessionMode,
+                        sessionPort = runningPort ?: settings.socksPort,
                         activeProfile = activeProfile,
                         allProfiles = profiles,
                         trafficStats = trafficStats,
@@ -376,11 +364,15 @@ private fun NightLineApp(
                                 connState == ConnectionState.VERIFYING_DATAPATH
                             ) {
                                 onStopSession()
-                            } else if (activeProfile != null) {
+                            } else if (connState != ConnectionState.STOPPING && activeProfile != null) {
                                 connect(activeProfile, false)
                             }
                         },
                         onConnectProfile = { profile, forceFragment -> connect(profile, forceFragment) },
+                        onOpenEngine = { page ->
+                            settingsPage = page
+                            navController.navigate(MainTab.SETTINGS.route) { launchSingleTop = true }
+                        },
                         onOpenNodes = { navController.navigate(MainTab.NODES.route) }
                     )
                 }
@@ -402,6 +394,7 @@ private fun NightLineApp(
                 }
                 composable(MainTab.SETTINGS.route) {
                     SettingsScreen(
+                        initialPage = settingsPage,
                         store = store,
                         settings = settings,
                         connectionState = connState,
