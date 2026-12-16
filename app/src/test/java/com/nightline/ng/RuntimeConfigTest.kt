@@ -35,6 +35,23 @@ class RuntimeConfigTest {
         assertTrue(UniversalConfigParser.parsePayload("https://example.org/").isEmpty())
     }
 
+    @Test fun handoverNeedsStableNewNetwork() {
+        val change = com.nightline.ng.engines.api.NetworkChange()
+        assertEquals(listOf(false,false,false,false,false,true,false),
+            listOf(1L,2L,null,1L,2L,2L,2L).map(change::accept))
+    }
+
+    @Test fun legacyHysteriaRoundTrip() {
+        val link = ManualProfileBuilder.build(ManualProtocol.HYSTERIA,
+            ManualProfileFields(name="Legacy", host="example.org", password="A+b&9", sni="dns.example.org"))
+        val node = UniversalConfigParser.parsePayload(link).single()
+        assertEquals(EngineType.SINGBOX,node.preferredEngine)
+        val proxy = Json.parseToJsonElement(ConfigCompiler.compile(node,node.preferredEngine))
+            .jsonObject.getValue("outbounds").jsonArray.first().jsonObject
+        assertEquals("A+b&9",proxy.getValue("auth_str").jsonPrimitive.content)
+        assertEquals("dns.example.org",proxy.getValue("tls").jsonObject.getValue("server_name").jsonPrimitive.content)
+    }
+
     @Test fun compileOfflineFixtures() {
         val out = File("build/core-fixtures").apply { mkdirs() }
         val rules = File("src/main/assets/rules").absolutePath
@@ -49,6 +66,7 @@ class RuntimeConfigTest {
             "anytls://test@example.org:443?sni=example.org",
             "https-proxy://test:pass@example.org:443",
             "tuic://$id:test@example.org:443",
+            "hysteria://example.org:443?auth=test&upmbps=10&downmbps=50",
             "hysteria2://test@example.org:443",
             "ss://YWVzLTI1Ni1nY206dGVzdA@example.org:443"
         )

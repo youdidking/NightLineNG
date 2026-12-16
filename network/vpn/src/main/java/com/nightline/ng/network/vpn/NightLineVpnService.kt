@@ -159,6 +159,8 @@ abstract class NightLineVpnService : VpnService() {
         val uplinkHistory: StateFlow<List<Long>> = _uplinkHistory.asStateFlow()
 
         /** elapsedRealtime when the current session reached CONNECTED, or null. */
+        private val _recoveryCount = MutableStateFlow(0L)
+        val recoveryCount = _recoveryCount.asStateFlow()
         private val _connectedSince = MutableStateFlow<Long?>(null)
         val connectedSince: StateFlow<Long?> = _connectedSince.asStateFlow()
 
@@ -845,6 +847,19 @@ abstract class NightLineVpnService : VpnService() {
     ) {
         watchdogJob?.cancel()
         watchdogJob = serviceScope.launch {
+            val changes = com.nightline.ng.engines.api.NetworkChange()
+            val connectivity = if (options.reconnectOnChange)
+                getSystemService(android.net.ConnectivityManager::class.java) else null
+            fun upstream(): Long? = runCatching {
+                val manager = connectivity ?: return@runCatching null
+                val network = manager.activeNetwork ?: return@runCatching null
+                val caps = manager.getNetworkCapabilities(network) ?: return@runCatching null
+                network.networkHandle.takeIf {
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }
+            }.getOrNull()
+            changes.accept(upstream())
             while (isActive && gen == generation.get() &&
                 _serviceState.value == ConnectionState.CONNECTED
             ) {
@@ -864,7 +879,8 @@ abstract class NightLineVpnService : VpnService() {
                     requestFailure(gen, mode, "The tun2socks bridge stopped; the session was ended instead of left connected over a dead tunnel.")
                     break
                 }
-                if (engineManager.isSessionAlive()) continue
+                val handover = connectivity != null && changes.accept(upstream())
+                if (!handover && engineManager.isSessionAlive()) continue
                 // Reflect downtime instead of claiming that the session is connected.
                 // The restart is a session transition like any other: under
                 // the mutex, so a stop cannot clean up halfway through it.
@@ -878,7 +894,7 @@ abstract class NightLineVpnService : VpnService() {
                     var ok = false
                     for (attempt in 1..5) {
                         if (gen != generation.get()) break
-                        LogBus.log("VpnService", "[$mode #$gen] core died; reconnect attempt $attempt of 5.", "ERROR")
+                        LogBus.log("VpnService", "[$mode #$gen] core recovery attempt $attempt of 5.", "ERROR")
                         delay(1000L * attempt)
                         val result = runCatching {
                             engineManager.startSession(profile, options, options.socksPort, chainProfile)
@@ -888,6 +904,7 @@ abstract class NightLineVpnService : VpnService() {
                         }
                         if (result.isSuccess) {
                             ensureCurrent(gen)
+                            _recoveryCount.value += 1L
                             _serviceState.value = ConnectionState.CONNECTED
                             ok = true
                             LogBus.log("VpnService", "[$mode #$gen] core reconnected on attempt $attempt.")
@@ -1048,6 +1065,7 @@ abstract class NightLineVpnService : VpnService() {
             val startRx = prevRx
             val startTx = prevTx
             var sampleAt = SystemClock.elapsedRealtime()
+            var lastStatus: String? = null
 
             // Keep history and the same time base while the watchdog rebuilds
             // the SOCKS core. Cleanup cancels this job on stop or failure.
@@ -1086,11 +1104,12 @@ abstract class NightLineVpnService : VpnService() {
                     _downlinkHistory.value = (_downlinkHistory.value.drop(1) + dl)
                     _uplinkHistory.value = (_uplinkHistory.value.drop(1) + ul)
                     val label = if (mode == MODE_PROXY_ONLY) "Proxy only" else "VPN"
-                    if (_serviceState.value == ConnectionState.CONNECTED) {
-                        updateNotification("$label · $profileName · ↓${dl / 1024}KB/s ↑${ul / 1024}KB/s")
+                    val status = if (_serviceState.value == ConnectionState.CONNECTED) {
+                        "$label · $profileName · ↓${dl / 1024}KB/s ↑${ul / 1024}KB/s"
                     } else {
-                        updateNotification("Reconnecting · $profileName")
+                        "Reconnecting · $profileName"
                     }
+                    if (status != lastStatus && updateNotification(status)) lastStatus = status
                 }
             }
         }
@@ -1120,12 +1139,11 @@ abstract class NightLineVpnService : VpnService() {
             .build()
     }
 
-    private fun updateNotification(statusText: String) {
+    private fun updateNotification(statusText: String): Boolean =
         runCatching {
-            getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIFICATION_ID, buildNotification(statusText))
-        }
-    }
+            val manager = getSystemService(NotificationManager::class.java) ?: return false
+            manager.notify(NOTIFICATION_ID, buildNotification(statusText))
+        }.isSuccess
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

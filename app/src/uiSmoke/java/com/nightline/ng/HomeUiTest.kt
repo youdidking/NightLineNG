@@ -7,6 +7,10 @@ import com.nightline.ng.network.vpn.NightLineVpnService
 import com.nightline.ng.core.design.theme.AppThemeStyle
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.activity.compose.setContent
+import com.nightline.ng.ui.screens.EngineSettings
+import com.nightline.ng.data.model.AppSettings
+import com.nightline.ng.core.design.theme.NightLineTheme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -26,6 +30,30 @@ import java.time.Duration
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeUiTest {
+    @Test fun openCoreVersionsRepeatedly() {
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val root = activity.window.decorView
+            val showing = androidx.compose.runtime.mutableStateOf(false)
+            activity.setContent {
+                NightLineTheme {
+                    if (showing.value) EngineSettings(AppSettings())
+                }
+            }
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+            root.measure(exact(1080),exact(1920))
+            root.layout(0,0,1080,1920)
+            repeat(10) {
+                showing.value = true
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150))
+                showing.value = false
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
+            }
+            assertTrue(!activity.isFinishing)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun renderFirstLaunch() = render("home")
     @Test fun renderCoast() = render("coast", AppThemeStyle.NEON_COAST)
     @Test fun renderFrontier() = render("frontier", AppThemeStyle.FRONTIER_DUSK)

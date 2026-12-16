@@ -154,7 +154,7 @@ internal fun SettingsScreen(
                     SettingsPage.PSIPHON -> PsiphonScreen(store, settings)
                     SettingsPage.PANEL_INSTALLER -> PanelInstallerSettings(store, settings)
                     SettingsPage.SCANNER -> EndpointSettings(store, settings, engineManager)
-                    SettingsPage.ENGINES -> EngineSettings(settings, engineManager)
+                    SettingsPage.ENGINES -> EngineSettings(settings)
                     SettingsPage.BACKUP -> BackupSettings(store, settings, connectionState)
                     SettingsPage.ABOUT -> AboutSettings(settings)
                     SettingsPage.PER_APP, SettingsPage.LOGS -> Unit
@@ -232,6 +232,7 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
     var dohInput by remember { mutableStateOf(settings.customDns) }
     var dohResult by remember { mutableStateOf<String?>(null) }
     var dohBusy by remember { mutableStateOf(false) }
+    var bestDoh by remember { mutableStateOf<NodeAnalyzer.DohCheckResult?>(null) }
 
     NLCard(title = L(isFa, "حالت", "Mode")) {
         ChoiceChips(
@@ -278,6 +279,9 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
             checked = settings.enableIpv6,
             onCheckedChange = { value -> store.updateSettings { it.copy(enableIpv6 = value) } }
         )
+        SettingSwitch(title = L(isFa, "اتصال دوباره با تغییر شبکه در هسته‌های پروکسی", "Reconnect proxy cores on network change"),
+            checked = settings.reconnectOnChange,
+            onCheckedChange = { value -> store.updateSettings { it.copy(reconnectOnChange = value) } })
         if (settings.enableIpv6) {
             SettingSwitch(
                 title = L(isFa, "ترجیح IPv6", "Prefer IPv6"),
@@ -290,8 +294,22 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
     }
 
     NLCard(title = "DNS") {
+        val resolvers = listOf(
+            "https://1.1.1.1/dns-query" to "Cloudflare",
+            "https://dns.google/dns-query" to "Google",
+            "https://dns.quad9.net/dns-query" to "Quad9",
+            "https://dns.adguard-dns.com/dns-query" to "AdGuard",
+            "https://dns.mullvad.net/dns-query" to "Mullvad"
+        )
+        ChoiceChips(resolvers, settings.customDns, enabled = !dohBusy) { url ->
+            bestDoh = null
+            store.updateSettings { it.copy(customDns = url) }
+            dohInput = url
+            dohResult = null
+        }
+        Spacer(Modifier.height(NL.space8))
         SavedTextField(
-            fieldKey = "customDns",
+            fieldKey = "customDns-${settings.customDns}",
             label = "DoH",
             initial = settings.customDns,
             isFa = isFa,
@@ -316,7 +334,8 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
         Spacer(modifier = Modifier.height(NL.space12))
         OutlinedTextField(
             value = dohInput,
-            onValueChange = { dohInput = it },
+            enabled = !dohBusy,
+            onValueChange = { dohInput = it.take(8192); bestDoh = null; dohResult = null },
             label = { Text(L(isFa, "چک DoH", "DoH check")) },
             textStyle = MonoStyle,
             minLines = 2,
@@ -324,25 +343,43 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(NL.space8))
-        OutlinedButton(
-            enabled = !dohBusy,
-            onClick = {
-                dohBusy = true
-                scope.launch {
-                    val urls = dohInput.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        fun compareDns(urls: List<String>) {
+            if (dohBusy) return
+            dohBusy = true
+            bestDoh = null
+            dohResult = null
+            scope.launch {
+                try {
                     val results = NodeAnalyzer.checkUserDohEndpoints(urls)
+                        .sortedBy { if (it.ok) it.ms else Int.MAX_VALUE }
+                    bestDoh = results.firstOrNull { it.ok }
                     dohResult = if (results.isEmpty()) {
                         L(isFa, "نشانی HTTPS معتبری نیست.", "No valid HTTPS address.")
-                    } else {
-                        results.joinToString("\n") { result ->
-                            "${if (result.ok) "OK ${result.ms} ms" else "FAIL"} · ${result.url}"
-                        }
+                    } else results.joinToString("\n") { result ->
+                        "${if (result.ok) "OK ${result.ms} ms" else "FAIL"} · ${result.url}"
                     }
-                    dohBusy = false
+                } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex
+                    dohResult = L(isFa, "بررسی ناموفق بود.", "Check failed.")
+                } finally { dohBusy = false }
+            }
+        }
+        OutlinedButton(enabled = !dohBusy, onClick = { compareDns(dohInput.lines()) }) {
+            Text(if (dohBusy) L(isFa,"در حال بررسی…","Testing…") else L(isFa,"بررسی فهرست من","Check my list"))
+        }
+        OutlinedButton(enabled = !dohBusy, onClick = { compareDns(resolvers.map { it.first }) }) {
+            Text(L(isFa,"مقایسهٔ پنج سرویس DNS","Compare five DNS providers"))
+        }
+        bestDoh?.let { winner ->
+            if (settings.customDns != winner.url) {
+                Button(onClick = {
+                    store.updateSettings { it.copy(customDns = winner.url) }
+                    dohInput = winner.url
+                }) {
+                    Text(L(isFa,"انتخاب سریع‌ترین پاسخ","Use fastest response") + " · ${winner.ms} ms")
                 }
-            },
-            modifier = Modifier.heightIn(min = NL.touch)
-        ) { Text(if (dohBusy) L(isFa, "در حال چک…", "Checking…") else L(isFa, "چک", "Check")) }
+            }
+        }
         if (dohResult != null) {
             Spacer(modifier = Modifier.height(NL.space8))
             Text(dohResult!!, style = MonoSmallStyle)

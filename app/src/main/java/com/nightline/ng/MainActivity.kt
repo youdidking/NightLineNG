@@ -39,7 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val store = remember { NightLineStore.get(context.applicationContext) }
-            val settings by store.settings.collectAsState()
+            val settings by store.settings.collectAsStateWithLifecycle()
             val themeStyle = runCatching { AppThemeStyle.valueOf(settings.themeName) }
                 .getOrDefault(AppThemeStyle.CALM_DEFAULT)
 
@@ -143,19 +143,27 @@ class MainActivity : ComponentActivity() {
                     store = store,
                     onStartSession = { prepared ->
                         // Proxy-only opens no TUN, so no VPN consent is asked for.
-                        val prep = if (prepared.proxyOnly) null else VpnService.prepare(this)
-                        if (prep != null) {
-                            pendingIntent = prepared.intent
-                            vpnPermissionLauncher.launch(prep)
-                        } else {
-                            startSafely(prepared.intent)
+                        if (pendingIntent == null && !isFinishing && !isDestroyed) {
+                            try {
+                                val prep = if (prepared.proxyOnly) null else VpnService.prepare(this)
+                                if (prep != null) {
+                                    pendingIntent = prepared.intent
+                                    vpnPermissionLauncher.launch(prep)
+                                } else startSafely(prepared.intent)
+                            } catch (error: RuntimeException) {
+                                pendingIntent = null
+                                NightLineVpnService.reportStartError("VPN permission unavailable (${error.javaClass.simpleName}).")
+                            }
                         }
                     },
                     onStopSession = {
                         val intent = Intent(this, NightLineAppVpnService::class.java).apply {
                             action = NightLineVpnService.ACTION_STOP
                         }
-                        startService(intent)
+                        runCatching { startService(intent) }.onFailure {
+                            android.widget.Toast.makeText(this, if (settings.isPersian) "قطع اتصال ممکن نشد" else "Could not stop VPN",
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                 )
             }
@@ -173,21 +181,21 @@ private fun NightLineApp(
     val engineManager = remember { MultiCoreEngineManager(context.applicationContext) }
     val smartCoordinator = remember { SmartConnectCoordinator() }
 
-    val profiles by store.profiles.collectAsState()
-    val subscriptions by store.subscriptions.collectAsState()
-    val selectedId by store.selectedProfileId.collectAsState()
-    val settings by store.settings.collectAsState()
+    val profiles by store.profiles.collectAsStateWithLifecycle()
+    val subscriptions by store.subscriptions.collectAsStateWithLifecycle()
+    val selectedId by store.selectedProfileId.collectAsStateWithLifecycle()
+    val settings by store.settings.collectAsStateWithLifecycle()
 
-    val connState by NightLineVpnService.serviceState.collectAsState()
-    val sessionMode by NightLineVpnService.sessionMode.collectAsState()
-    val trafficStats by NightLineVpnService.trafficStats.collectAsState()
-    val lastError by NightLineVpnService.lastError.collectAsState()
-    val connectedSince by NightLineVpnService.connectedSince.collectAsState()
-    val storageWarnings by store.storageWarnings.collectAsState()
+    val connState by NightLineVpnService.serviceState.collectAsStateWithLifecycle()
+    val sessionMode by NightLineVpnService.sessionMode.collectAsStateWithLifecycle()
+    val trafficStats by NightLineVpnService.trafficStats.collectAsStateWithLifecycle()
+    val lastError by NightLineVpnService.lastError.collectAsStateWithLifecycle()
+    val connectedSince by NightLineVpnService.connectedSince.collectAsStateWithLifecycle()
+    val storageWarnings by store.storageWarnings.collectAsStateWithLifecycle()
 
     var appMessage by remember { mutableStateOf<String?>(null) }
-    val runningProfile by NightLineVpnService.runningProfile.collectAsState()
-    val runningPort by NightLineVpnService.runningPort.collectAsState()
+    val runningProfile by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
+    val runningPort by NightLineVpnService.runningPort.collectAsStateWithLifecycle()
     val activeProfile = runningProfile ?: profiles.find { it.id == selectedId }
     var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
     val navController = rememberNavController()

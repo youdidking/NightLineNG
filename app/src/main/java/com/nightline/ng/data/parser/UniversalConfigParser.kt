@@ -33,7 +33,7 @@ import java.util.UUID
 object UniversalConfigParser {
 
     private val schemes = listOf(
-        "vless://", "vmess://", "trojan://", "hysteria2://", "hy2://",
+        "vless://", "vmess://", "trojan://", "hysteria://", "hysteria2://", "hy2://",
         "anytls://", "tuic://", "ss://", "socks5://", "socks://", "https-proxy://", "http://", "ssh://", "wireguard://"
     )
 
@@ -178,7 +178,7 @@ object UniversalConfigParser {
         // match still has to pass isValidUri, so an ordinary web address with
         // no explicit proxy port never becomes a node.
         val pattern = Regex(
-            "(?i)(vless|vmess|trojan|hysteria2|hy2|anytls|https-proxy|tuic|ss|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
+            "(?i)(vless|vmess|trojan|hysteria|hysteria2|hy2|anytls|https-proxy|tuic|ss|socks5|socks|ssh|wireguard)://[^\\s\"'<>]+"
         )
         return pattern.findAll(text).map { it.value.trimEnd('.', ',', ';') }.toList()
     }
@@ -249,7 +249,7 @@ object UniversalConfigParser {
         if (scheme == "wireguard") return parseWireGuardUri(uri, groupName)
         if (!isValidUri(uri, scheme)) return null
         val engine = when (scheme) {
-            "hysteria2", "hy2", "tuic", "ssh", "https-proxy", "anytls" -> EngineType.SINGBOX
+            "hysteria", "hysteria2", "hy2", "tuic", "ssh", "https-proxy", "anytls" -> EngineType.SINGBOX
             else -> EngineType.XRAY
         }
         return ProfileConfig(
@@ -287,7 +287,7 @@ object UniversalConfigParser {
                         user.substringBefore(':').isNotBlank() &&
                         user.substringAfter(':').isNotBlank()
                     "ssh" -> user.substringBefore(':').isNotBlank()
-                    "hysteria2", "hy2", "socks", "socks5", "http", "https-proxy" -> true
+                    "hysteria", "hysteria2", "hy2", "socks", "socks5", "http", "https-proxy" -> true
                     else -> false
                 }
             }.getOrDefault(false)

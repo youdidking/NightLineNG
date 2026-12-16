@@ -210,6 +210,12 @@ internal fun ManualProfileScreen(
                     ManualField("SNI", fields.sni) { set(fields.copy(sni = it)) }
                     ManualField("ALPN", fields.alpn) { set(fields.copy(alpn = it)) }
                 }
+                ManualProtocol.HYSTERIA -> {
+                    ManualField("Auth", fields.password, secret = true) { set(fields.copy(password = it)) }
+                    ManualField("SNI", fields.sni) { set(fields.copy(sni = it)) }
+                    ManualField("↑ Mbps", fields.uploadLimit) { set(fields.copy(uploadLimit = it)) }
+                    ManualField("↓ Mbps", fields.downloadLimit) { set(fields.copy(downloadLimit = it)) }
+                }
                 ManualProtocol.HYSTERIA2 -> {
                     ManualField(
                         L(isFa, "رمز", "Password"), fields.password, secret = true

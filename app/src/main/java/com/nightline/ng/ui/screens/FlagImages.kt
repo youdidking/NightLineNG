@@ -2,7 +2,7 @@ package com.nightline.ng.ui.screens
 
 import com.nightline.ng.R
 
-// lipis/flag-icons 7.8.0, 4:3 flags rendered to WebP. MIT, see docs/flag-icons-MIT.txt.
+// lipis/flag-icons 7.8.0, 4:3 flags rendered to WebP. MIT, see licenses/flag-icons-MIT.txt.
 internal fun flagImage(code: String): Int? = when (code) {
     "AD" -> R.drawable.nl_flag_ad
     "AE" -> R.drawable.nl_flag_ae

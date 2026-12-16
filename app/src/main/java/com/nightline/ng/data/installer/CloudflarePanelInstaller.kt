@@ -252,7 +252,7 @@ class CloudflarePanelInstaller(private val context: Context) {
                     .header("Cache-Control", "no-store").build()
                 http.newBuilder().callTimeout(3500, TimeUnit.MILLISECONDS).build()
                     .newCall(request).execute().use { response ->
-                        val health = Json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
+                        val health = Json.parseToJsonElement(response.peekBody(65_536L).string()) as? JsonObject
                         response.isSuccessful &&
                             (health?.get("ok") as? JsonPrimitive)?.content == "true" &&
                             health?.string("version") == PANEL_VERSION &&
@@ -442,7 +442,7 @@ class CloudflarePanelInstaller(private val context: Context) {
             .method(method, body)
             .build()
         return try {
-            http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+            http.newCall(request).execute().use { it.code to it.peekBody(2_000_000L).string() }
         } catch (e: IOException) {
             // No automatic retry here: a lost response may still have
             // created the resource, and the attempt-level retry is the

@@ -95,6 +95,20 @@ class ConnectionRegressionTests {
         assertNull(parse("192.0.2.1", ok = false))
     }
 
+    @Test fun exitTraceUsesLocationNotDatacenter() {
+        assertEquals(NodeAnalyzer.ExitLocation("2001:db8::8", "DE"),
+            NodeAnalyzer.parseTrace("colo=AMS\r\nip=2001:db8::8\r\nloc=DE\r\n"))
+        assertNull(NodeAnalyzer.parseTrace("ip=192.0.2.8\nip=192.0.2.9\nloc=NL"))
+        assertNull(NodeAnalyzer.parseTrace("ip=192.0.2.8\nloc=XX"))
+        assertNull(NodeAnalyzer.parseTrace("ip=192.0.2.8\nloc=IR\n" + "X".repeat(16384)))
+    }
+
+    @Test fun exitAddressRejectsLocalAndAmbiguousResults() {
+        for (ip in listOf("::1", "127.0.0.1", "10.1.1.1", "100.64.1.2", "fc00::1", "192.168.1.1", "001.2.3.4", "example.org")) {
+            assertNull(ip, NodeAnalyzer.parseTrace("ip=$ip\nloc=NL"))
+        }
+    }
+
     @Test fun countryFlagsUseImagesAndKeepImportedNamesIntact() {
         assertNotNull(flagImage("IR"))
         assertNull(flagImage("--"))

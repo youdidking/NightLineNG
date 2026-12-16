@@ -181,27 +181,8 @@ jobs:
           done
 
           # Iran GeoIP & GeoSite (Chocolate4U)
-          curl -fsSL "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geoip.dat" -o app/src/main/assets/rules/geoip.dat
-          curl -fsSL "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" -o app/src/main/assets/rules/geosite.dat
-
-          # sing-box Iran rule-sets (.srs), the exact names ProcessEngineAdapter
-          # copies out of assets/rules and RuleDataUpdater can refresh later.
-          # Only geoip-ir/geosite-ir are confirmed samples in the blueprint, so
-          # only those are mandatory; the rest of the rule-set branch was not
-          # inventoried, and the app already tolerates a missing file (it only
-          # emits a rule_set for files that are really on disk), so a missing
-          # category warns here instead of breaking CI.
-          SRS_BASE="https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set"
-          for file in geoip-ir.srs geosite-ir.srs; do
-            curl -fsSL "${SRS_BASE}/${file}" -o "app/src/main/assets/rules/${file}"
-          done
-          for file in geosite-category-ads-all.srs geosite-malware.srs geosite-phishing.srs \
-                      geosite-cryptominers.srs geoip-malware.srs geoip-phishing.srs; do
-            curl -fsSL "${SRS_BASE}/${file}" -o "app/src/main/assets/rules/${file}" \
-              || { rm -f "app/src/main/assets/rules/${file}"; echo "::warning::optional rule-set ${file} not available on the rule-set branch; building without it"; }
-          done
-
-          # Iran routing data is GPL-3.0 (upstream sources keep theirs).
+          # tools/prepare_android.py installs the hash-checked rules for both build modes.
+          mkdir -p app/src/main/assets/licenses
           for repo in Iran-v2ray-rules Iran-sing-box-rules; do
             out="app/src/main/assets/licenses/${repo}-LICENSE.txt"
             curl -fsSL "https://raw.githubusercontent.com/Chocolate4U/${repo}/main/LICENSE" -o "$out" \
@@ -619,7 +600,7 @@ jobs:
           if grep -Fq 'build_aether_abi "x86_64"' scripts/build-natives.sh; then echo "::error::Aether x86_64 build call still present"; exit 1; fi
           bash -n scripts/build-natives.sh
           # Pinned upstream lib.rs declares an internal psiphon module with
-          # no feature gate (docs/research-engines.md). No clear low-risk
+          # no feature gate. No clear low-risk
           # patch was verified, so this app enables none of its flags and
           # does not claim that upstream module is removed. Never print
           # upstream embedded strings or values here.
@@ -799,7 +780,7 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-      # Existing tag policy (also in docs/GUIDE-fa.md): no tag = create the
+      # Existing tag policy: no tag = create the
       # release; tag on this same commit = re-run, replace that release's
       # assets; tag on a different commit = leave the old release untouched,
       # warn clearly, and keep this run's APKs as workflow artifacts only.

@@ -1,5 +1,6 @@
 """Prepare pinned Android inputs. --psiphon-only complements the source-build CI."""
 import argparse
+import json
 import hashlib
 from pathlib import Path
 import shutil
@@ -109,4 +110,12 @@ if __name__ == '__main__':
         cache.mkdir(parents=True,exist_ok=True)
         prepare(cache, args.psiphon_only)
         arm64_runtime(cache)
-        shutil.copyfile(ROOT/'docs/flag-icons-MIT.txt',LICENSES/'flag-icons-MIT.txt')
+        shutil.copyfile(ROOT/'licenses/flag-icons-MIT.txt',LICENSES/'flag-icons-MIT.txt')
+        rules = json.loads((ROOT / 'tools/rules.json').read_text())
+        target = MAIN / 'assets/rules'
+        target.mkdir(parents=True,exist_ok=True)
+        for name, (url, digest) in rules.items():
+            if Path(name).name != name or not name.endswith(('.srs','.dat')):
+                raise ValueError('Invalid rules filename')
+            rule = verified(url, digest, cache)
+            shutil.copyfile(rule, target / name)

@@ -62,7 +62,7 @@ class NightLineTileService : TileService() {
             openApp()
             return
         }
-        if (!prepared.proxyOnly && VpnService.prepare(this) != null) {
+        if (!prepared.proxyOnly && runCatching { VpnService.prepare(this) != null }.getOrDefault(true)) {
             // Consent needs an Activity.
             openApp()
             return

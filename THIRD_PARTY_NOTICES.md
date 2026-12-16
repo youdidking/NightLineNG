@@ -20,8 +20,8 @@ texts, and not legal advice.
 | heiher/hev-socks5-tunnel | `74a76b9eca60f34b72f333f8664d353a0c9adf20` | MIT | JNI library |
 | amnezia-vpn/amneziawg-go | `1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11` | MIT (Go deps incl. x/sys, x/crypto, x/net BSD-3-Clause; uber atomic MIT) | cgo/JNI bridge |
 | youdidking/NightLine panel | `07b5cf84b20b956af79ea032a66b253c04d2d113`, 2.6.3, hash-checked | **non-commercial + attribution** | asset; its LICENSE, FONT_LICENSES.txt and THIRD_PARTY_NOTICES.txt ship beside it |
-| Chocolate4U/Iran-v2ray-rules | latest release at CI time (not yet pinned) | GPL-3.0; upstream data sources keep their licences | geoip.dat, geosite.dat |
-| Chocolate4U/Iran-sing-box-rules | rule-set branch at CI time (not yet pinned) | GPL-3.0; upstream data sources keep their licences | .srs rule-sets |
+| Chocolate4U/Iran-v2ray-rules | 202612160041 | GPL-3.0; upstream data sources keep their licences | geoip.dat, geosite.dat |
+| Chocolate4U/Iran-sing-box-rules | cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12 | GPL-3.0; upstream data sources keep their licences | .srs rule-sets |
 | guardianproject/tor-android + Tor | AAR `0.4.9.17` from Maven Central, SHA-1 checked; README at `8a79302e9b931e4545583d935dd71df1b0148941` | BSD-3-Clause; bundled libevent/OpenSSL/zlib/zstd notices still to complete before public distribution | only `libtor.so` extracted, not a Gradle dependency; direct Tor, no bridges |
 | QW-AI-Code/Aether | `e8f06f243df0e93a8ef0b8720eaf0a696898c558` | **AGPL-3.0-or-later** + its THIRD_PARTY_NOTICES; not relicensed under NightLineNG's GPL | separate executable built by upstream's own script, API 26+; distributing it carries AGPL source obligations |
 | xjasonlyu/tun2socks | `a28d36d0bc2f90e5c93dfb9b580354d28be9c8b1` | MIT | optional cgo/JNI bridge beside hev |
@@ -54,12 +54,12 @@ this file must not be read as complete.
 
 Read for design only; no code copied into the product: 2dust/v2rayNG
 (GPL-3.0, `acffdd53f168905607303ba848f05f56648f1307`), patterniha/PattNG
-(GPL-3.0, `d1af7d8f54b195a58f44ae74883759d5731b9f2d`),
+(GPL-3.0, `e12b0bbcdad6b55f54fd4579a2e3700dab31308e`),
 DrAlanK/Alan-RIP-Dpi-Android (AGPL-3.0 + NOTICE conditions,
 `18bfc53ab80eb6d1596848912344d131f3b0de72`), CluvexStudio/ZedSecure
-(AGPL-3.0, `aa807789b97df992de10db51d4132ec2973dae6b`),
+(AGPL-3.0, `e8793030524ff5bbc71b11077b5baae928eecb48`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
 shirokhorshid and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
 The Android library above is independent of the internal Aether module, which is not enabled.
-The 1.1.0 preview reuses native components and rule data from the project's hash-checked
-v1.0.0 ARM packages. See tools/prepare_android.py for the exact inputs.
+The 1.2.0 preview reuses native components from the project's hash-checked
+v1.0.0 ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.

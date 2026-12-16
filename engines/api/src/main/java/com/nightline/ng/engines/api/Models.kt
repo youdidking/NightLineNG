@@ -83,6 +83,7 @@ data class RuntimeOptions(
     val dnsUrl: String = "https://1.1.1.1/dns-query",
     val dnsServer: String = "1.1.1.1",
     val enableIpv6: Boolean = false,
+    val reconnectOnChange: Boolean = false,
     val enableFragment: Boolean = false,
     val fragmentLength: String = "16-32",
     val fragmentDelay: String = "2-10",

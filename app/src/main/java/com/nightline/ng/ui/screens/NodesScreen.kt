@@ -153,24 +153,26 @@ fun NodesScreen(
         return
     }
 
-    val groups = profiles.map { it.group }.distinct().sorted()
+    val groups = remember(profiles) { profiles.map { it.group }.distinct().sorted() }
     val activeGroup = group?.takeIf { it in groups }
-    val filtered = profiles.filter { profile ->
+    val visible = remember(profiles, activeGroup, query, sortMode) {
         val q = query.trim().lowercase()
-        (activeGroup == null || profile.group == activeGroup) &&
-            (q.isEmpty() || profile.name.lowercase().contains(q) ||
-                profile.group.lowercase().contains(q) ||
-                profile.preferredEngine.displayName.lowercase().contains(q) ||
-                profileBadge(profile).lowercase().contains(q))
-    }
-    val visible = when (sortMode) {
-        "NAME" -> filtered.sortedWith(
-            compareByDescending<ProfileConfig> { it.pinned }.thenBy { it.name.lowercase() }
-        )
-        "GROUP" -> filtered.sortedWith(
-            compareBy<ProfileConfig> { it.group.lowercase() }.thenBy { it.name.lowercase() }
-        )
-        else -> NodeAnalyzer.sortByTestResults(filtered)
+        val filtered = profiles.filter { profile ->
+            (activeGroup == null || profile.group == activeGroup) &&
+                (q.isEmpty() || profile.name.lowercase().contains(q) ||
+                    profile.group.lowercase().contains(q) ||
+                    profile.preferredEngine.displayName.lowercase().contains(q) ||
+                    profileBadge(profile).lowercase().contains(q))
+        }
+        when (sortMode) {
+            "NAME" -> filtered.sortedWith(
+                compareByDescending<ProfileConfig> { it.pinned }.thenBy { it.name.lowercase() }
+            )
+            "GROUP" -> filtered.sortedWith(
+                compareBy<ProfileConfig> { it.group.lowercase() }.thenBy { it.name.lowercase() }
+            )
+            else -> NodeAnalyzer.sortByTestResults(filtered)
+        }
     }
 
     fun imported(count: Int) {
@@ -182,16 +184,21 @@ fun NodesScreen(
         busy = true
         banner = L(isFa, "پینگ TCP…", "TCP ping…")
         scope.launch {
-            NodeAnalyzer.measureTcpPings(visible, concurrency = 8) { id, ms ->
-                store.updateProfilePing(id, ms)
-            }
-            busy = false
-            banner = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val targets = visible.filterNot { NodeAnalyzer.isUdpOnly(it) }
+                    store.saveBatch(targets, NodeAnalyzer.measureTcpPings(targets, concurrency = 8))
+                }
+                banner = null
+            } catch (ex: Exception) {
+                if (ex is kotlinx.coroutines.CancellationException) throw ex
+                banner = L(isFa, "آزمون کامل نشد", "Test interrupted")
+            } finally { busy = false }
         }
     }
 
     fun realTest() {
-        val targets = visible.filter { !isUntestableRawJson(it) }.take(REAL_BATCH_LIMIT)
+        val targets = visible.filter { !isUntestableRawJson(it) && it.chainProfileId == null }.take(REAL_BATCH_LIMIT)
         if (targets.isEmpty()) {
             banner = L(isFa, "نود قابل تست نیست.", "No node here can be tested.")
             return
@@ -199,27 +206,31 @@ fun NodesScreen(
         busy = true
         banner = L(isFa, "تست واقعی ${targets.size} نود…", "Real delay, ${targets.size} node(s)…")
         scope.launch {
-            val current = store.settings.value
-            val base = withContext(Dispatchers.IO) {
-                findFreeTestPortBlock(targets.size, current.socksPort)
-            }
-            if (base == null) {
-                banner = L(isFa, "پورت آزاد برای تست پیدا نشد.", "No free test ports found.")
-            } else {
-                val options = current.toRuntimeOptions()
-                engineManager.testProfiles(
-                    profiles = targets,
-                    options = options,
-                    firstPort = base,
-                    concurrency = 3,
-                    probe = { _, port ->
-                        NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl)
-                    },
-                    onResult = { profile, ms -> store.recordTestResult(profile.id, ms) }
-                )
-                banner = null
-            }
-            busy = false
+            try {
+                val current = store.settings.value
+                val base = withContext(Dispatchers.IO) {
+                    findFreeTestPortBlock(targets.size, current.socksPort)
+                }
+                if (base == null) {
+                    banner = L(isFa, "پورت آزاد برای تست پیدا نشد.", "No free test ports found.")
+                } else {
+                    val options = current.toRuntimeOptions()
+                    val results = engineManager.testProfiles(
+                        profiles = targets,
+                        options = options,
+                        firstPort = base,
+                        concurrency = 3,
+                        probe = { _, port ->
+                            NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl)
+                        }
+                    )
+                    withContext(Dispatchers.IO) { store.saveBatch(targets, results) }
+                    banner = null
+                }
+            } catch (ex: Exception) {
+                if (ex is kotlinx.coroutines.CancellationException) throw ex
+                banner = L(isFa, "آزمون مسیر کامل نشد", "Path check interrupted")
+            } finally { busy = false }
         }
     }
 

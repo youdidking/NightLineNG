@@ -1,0 +1,42 @@
+{
+  "geoip.dat": [
+    "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/download/202612160041/geoip.dat",
+    "2ad3bd15b39e8c33173c303279da9899d8e6d930d2cea95aa05f5e72c4631670"
+  ],
+  "geosite.dat": [
+    "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/download/202612160041/geosite.dat",
+    "96bc41be4a072b588eb13a45499e7c2ad938ba8ef45b9b6f1db55895b09e126b"
+  ],
+  "geoip-phishing.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geoip-phishing.srs",
+    "e60c21caad69c6e605c03baa8e692e8db99445fcf3733281bde338b6dcc04541"
+  ],
+  "geosite-category-ads-all.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geosite-category-ads-all.srs",
+    "c09434dcd5faf66eca9658b7d7d9d9b338a2937a57019beeb4a66fdbd27a2fe4"
+  ],
+  "geosite-phishing.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geosite-phishing.srs",
+    "58800bc8f7f9f051bbf4fed8e428503c93ae5831a07840cd3a52e3bd85bc8e5d"
+  ],
+  "geoip-malware.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geoip-malware.srs",
+    "ee7f46c5611d0d85ca60621506fbbbe0051cd047e6c71c0568b7ced8e321abc1"
+  ],
+  "geoip-ir.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geoip-ir.srs",
+    "e06890643d66b59afe950e62b0b585df01178e85a7646e2ca10ed53687f43270"
+  ],
+  "geosite-ir.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geosite-ir.srs",
+    "59ad4f15d78b27017315da1de79ebb3250ad1ba7a870b2424319285f7864cbe0"
+  ],
+  "geosite-cryptominers.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geosite-cryptominers.srs",
+    "c4ea85d329cab457cf268cd4d337d6fb1945d3925fe5381f5ea4e063b38e5360"
+  ],
+  "geosite-malware.srs": [
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geosite-malware.srs",
+    "84b0e1e23c79f86e905d0e6b74ea735c3099c16a536826485b95f4da09c99957"
+  ]
+}

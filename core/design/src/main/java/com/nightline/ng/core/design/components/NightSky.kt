@@ -54,11 +54,21 @@ fun NightSky(
             LinkButtonState.ERROR -> Color(0xffff9eaa)
         }, tween(if (reducedMotion) 0 else 480), label = "skyLight"
     )
-    val rotation = if (busy && !reducedMotion) {
-        rememberInfiniteTransition(label = "orbit").animateFloat(
-            0f, 360f, infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "star"
-        )
-    } else null
+    val orbit = remember { Animatable(-52f) }
+    LaunchedEffect(state, reducedMotion) {
+        val target = if (active) -117f else -52f
+        if (reducedMotion) orbit.snapTo(target)
+        else if (busy) {
+            while (true) {
+                orbit.animateTo(orbit.value + 360f, tween(2200, easing = LinearEasing))
+                orbit.snapTo(orbit.value % 360f)
+            }
+        } else {
+            val delta = ((target - orbit.value) % 360f + 540f) % 360f - 180f
+            orbit.animateTo(orbit.value + delta, tween(380, easing = FastOutSlowInEasing))
+            orbit.snapTo(target)
+        }
+    }
     val reveal = animateFloatAsState(if (active) 1f else 0f,
         tween(if (reducedMotion) 0 else 850), label = "horizon")
     val height by animateDpAsState(if (active) 204.dp else 266.dp,
@@ -139,7 +149,12 @@ fun NightSky(
             drawCircle(tint.copy(.14f), r * .89f, origin)
             drawCircle(tint.copy(.42f), r * .89f, origin, style = Stroke(1.dp.toPx()))
             drawCircle(tint.copy(.25f), r, origin, style = Stroke(1.dp.toPx()))
-            val angle = (rotation?.value ?: -52f) - if (busy) 90f else sunlight * 65f
+        }
+        // Isolate the moving marker from the static scene during connection.
+        Canvas(Modifier.matchParentSize()) {
+            val origin = Offset(size.width / 2, size.height / 2 - 17.dp.toPx())
+            val r = min(size.height * .327f, size.width * .44f)
+            val angle = orbit.value
             drawArc(tint, angle - 62, 62f, false, origin - Offset(r, r), Size(2*r, 2*r),
                 style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             val rad = angle * PI / 180

@@ -60,6 +60,7 @@ data class AppSettings(
     val operatingMode: String = "VPN",
     val dnsServer: String = "1.1.1.1",
     val enableIpv6: Boolean = false,
+    val reconnectOnChange: Boolean = false,
     val fragmentLength: String = "16-32",
     val fragmentDelay: String = "2-10",
     val enableNoise: Boolean = false,
@@ -89,8 +90,8 @@ data class AppSettings(
     val subscriptionUpdateUnmeteredOnly: Boolean = false,
     /** "HEV" or "TUN2SOCKS". */
     val tunBridge: String = "HEV",
-    // Core settings mirroring RuntimeOptions one for one; see that class and
-    // docs/research-engines.md. Every default is the pre-existing behaviour,
+    // Core settings mirroring RuntimeOptions one for one.
+    // Every default is the pre-existing behaviour,
     // so a settings.json written before these fields decodes unchanged.
     val enableSniffing: Boolean = true,
     val sniffingRouteOnly: Boolean = true,
@@ -124,6 +125,7 @@ data class AppSettings(
         dnsUrl = customDns.trim().ifBlank { "https://1.1.1.1/dns-query" },
         dnsServer = dnsServer.trim().ifBlank { "1.1.1.1" },
         enableIpv6 = enableIpv6,
+        reconnectOnChange = reconnectOnChange,
         enableFragment = enableFragment,
         fragmentLength = fragmentLength.trim().ifBlank { "16-32" },
         fragmentDelay = fragmentDelay.trim().ifBlank { "2-10" },

@@ -745,36 +745,43 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     if (message != null) Text(message!!, style = MaterialTheme.typography.bodyMedium)
 }
 
-@Composable
-internal fun EngineSettings(settings: AppSettings, engineManager: MultiCoreEngineManager) {
-    val isFa = settings.isPersian
-    var lines by remember { mutableStateOf<List<String>?>(null) }
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        lines = withContext(Dispatchers.IO) {
-            val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-            engineManager.engines.values.map { engine ->
-                "${engine.type.displayName} · ${engine.type.binaryName} · " +
-                    "${if (engine.isBinaryInstalled()) "installed" else "missing"} · ${engine.reportedVersion()}"
-            } + listOf(
-                "hev-socks5-tunnel · libhev-socks5-tunnel.so · " +
-                    if (File(nativeDir, "libhev-socks5-tunnel.so").isFile) "installed (JNI)" else "missing",
-                "AmneziaWG · libnightline-awg.so · " + when {
-                    !File(nativeDir, "libnightline-awg.so").isFile -> "missing"
-                    com.nightline.ng.network.vpn.AmneziaWgNative.isAvailable() ->
-                        "installed · " + (com.nightline.ng.network.vpn.AmneziaWgNative.version() ?: "version not reported")
-                    else -> "installed but would not load"
-                },
-                "tun2socks · libnightline-tun2socks.so · " + when {
-                    !File(nativeDir, "libnightline-tun2socks.so").isFile -> "missing"
-                    com.nightline.ng.network.vpn.Tun2SocksNative.isAvailable() ->
-                        "installed · " + (com.nightline.ng.network.vpn.Tun2SocksNative.version() ?: "version not reported")
-                    else -> "installed but would not load"
+// Build revisions from the pinned workflow. Reading this list must never
+// load JNI libraries or start a subprocess in the application process.
+internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
+    val components = listOf(
+        Triple("Xray", "libxray.so", "ea4ba94"),
+        Triple("sing-box", "libsingbox.so", "c56f922"),
+        Triple("MASQUE · usque", "libusque.so", "6aa03fc"),
+        Triple("Tor", "libtor.so", "0.4.9.17"),
+        Triple("Aether", "libaether.so", "e8f06f2"),
+        Triple("Psiphon", "libgojni.so", "2.0.44"),
+        Triple("AmneziaWG", "libnightline-awg.so", "1015ffb"),
+        Triple("hev", "libhev-socks5-tunnel.so", "74a76b9"),
+        Triple("tun2socks", "libnightline-tun2socks.so", "a28d36d")
+    )
+    return components.map { (title, file, revision) ->
+        val installed = !nativeDir.isNullOrBlank() && runCatching {
+            File(nativeDir, file).let { binary ->
+                binary.isFile && binary.length() >= 52L && binary.inputStream().use { input ->
+                    input.read() == 0x7f && input.read() == 69 && input.read() == 76 && input.read() == 70
                 }
-            )
-        }
+            }
+        }.getOrDefault(false)
+        "$title · " + if (installed) revision else L(fa, "در دسترس نیست", "Unavailable")
+    }
+}
+
+@Composable
+internal fun EngineSettings(settings: AppSettings) {
+    val isFa = settings.isPersian
+    val nativeDir = LocalContext.current.applicationInfo?.nativeLibraryDir
+    var lines by remember(nativeDir, isFa) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(nativeDir, isFa) {
+        lines = withContext(Dispatchers.IO) { bundledCoreInfo(nativeDir, isFa) }
     }
     NLCard(title = L(isFa, "هسته‌های داخلی", "Bundled cores")) {
+        Text(L(isFa, "نسخه یا شناسهٔ ساخت، بدون اجرای هسته", "Bundled version or revision, checked without starting cores"),
+            style = MaterialTheme.typography.bodySmall)
         val current = lines
         if (current == null) {
             Text(L(isFa, "در حال خواندن…", "Reading…"), style = MaterialTheme.typography.bodyMedium)

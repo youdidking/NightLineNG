@@ -3,6 +3,8 @@ package com.nightline.ng.data.network
 import com.nightline.ng.data.parser.UniversalConfigParser
 import com.nightline.ng.engines.api.ProfileConfig
 import com.nightline.ng.engines.api.ProfileKind
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -60,7 +62,7 @@ object NodeAnalyzer {
             profile.kind == ProfileKind.AMNEZIAWG ||
             profile.kind == ProfileKind.PSIPHON || profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER) return true
         val raw = profile.rawConfig.trim().lowercase()
-        return raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
+        return raw.startsWith("hysteria://") || raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
     }
 
     /**
@@ -95,18 +97,20 @@ object NodeAnalyzer {
         timeoutMs: Int = 2500,
         onResult: (String, Int) -> Unit = { _, _ -> }
     ): Map<String, Int> = coroutineScope {
-        val semaphore = Semaphore(concurrency.coerceIn(1, 16))
-        val jobs: List<Deferred<Pair<String, Int>>> = profiles.map { profile ->
+        val workers = concurrency.coerceIn(1, 16)
+        val cursor = java.util.concurrent.atomic.AtomicInteger(0)
+        val results = java.util.concurrent.ConcurrentHashMap<String,Int>()
+        List(minOf(workers, profiles.size)) {
             async(Dispatchers.IO) {
-                semaphore.withPermit {
-                    val ms = measureTcpPing(profile, timeoutMs)
-                    // Each result reaches the UI as it lands (ZedSecure), not at the end.
-                    runCatching { onResult(profile.id, ms) }
-                    profile.id to ms
+                while (true) {
+                    val item = profiles.getOrNull(cursor.getAndIncrement()) ?: break
+                    val ms = measureTcpPing(item, timeoutMs)
+                    results[item.id] = ms
+                    runCatching { onResult(item.id, ms) }
                 }
             }
-        }
-        jobs.awaitAll().toMap()
+        }.awaitAll()
+        results.toMap()
     }
 
     data class TcpMeasurement(val dnsMs: Long, val tcpMs: Int, val ip: String?)
@@ -190,33 +194,69 @@ object NodeAnalyzer {
         val root = Json.parseToJsonElement(text) as? JsonObject ?: return null
         fun field(key: String) = (root[key] as? JsonPrimitive)?.content?.trim().orEmpty()
         if (field("success") != "true") return null
-        val ip = field("ip")
-        val code = field("country_code").uppercase(java.util.Locale.ROOT)
-        if (code.length != 2 || !code.all { it in 'A'..'Z' }) return null
-        // Validate literal addresses only. Never resolve text supplied by the service.
+        validExit(field("ip"), field("country_code"))
+    }.getOrNull()
+
+    internal fun parseTrace(text: String): ExitLocation? {
+        if (text.length > 16384) return null
+        val lines = text.lines()
+        fun value(key: String) = lines.singleOrNull { it.startsWith("$key=") }
+            ?.substringAfter('=')?.trim().orEmpty()
+        return validExit(value("ip"), value("loc"))
+    }
+
+    private fun validExit(ip: String, country: String): ExitLocation? = runCatching {
+        val code = country.uppercase(java.util.Locale.ROOT)
+        if (code !in LocaleCountries.codes && code != "XK") return null
         if (':' in ip) {
             if (ip.length > 45 || !ip.all { it in "0123456789abcdefABCDEF:." }) return null
-            InetAddress.getByName(ip)
         } else {
             val parts = ip.split('.')
             if (parts.size != 4 || parts.any { p ->
-                p.length !in 1..3 || !p.all { it in '0'..'9' } || p.toInt() > 255
+                p.length !in 1..3 || !p.all { it in '0'..'9' } || p.toInt() > 255 || p.toInt().toString() != p
             }) return null
         }
+        val address = InetAddress.getByName(ip)
+        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+            address.isSiteLocalAddress || address.isMulticastAddress) return null
+        val bytes = address.address
+        if (bytes.size == 16 && (bytes[0].toInt() and 254) == 252) return null
+        if (bytes.size == 4 && (bytes[0].toInt() == 0 || (bytes[0].toInt() and 255) >= 240 ||
+            (bytes[0].toInt() == 100 && (bytes[1].toInt() and 192) == 64))) return null
         ExitLocation(ip, code)
     }.getOrNull()
 
-    /** Explicit, session-bound lookup. No direct fallback if SOCKS is unavailable. */
-    suspend fun lookupExit(socksPort: Int, enabled: Boolean): ExitLocation? = withContext(Dispatchers.IO) {
-        if (!enabled || socksPort !in 1024..65534) return@withContext null
-        runCatching {
-            val request = Request.Builder().url("https://ipwho.is/?fields=success,ip,country_code")
-                .header("Cache-Control", "no-store").build()
-            socksClient(socksPort, 6000).newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                parseExit(response.peekBody(16385L).string())
-            }
-        }.getOrNull()
+    private object LocaleCountries {
+        val codes = java.util.Locale.getISOCountries().toSet()
+    }
+
+    // The second provider runs only on a separate user tap. Never fall back to direct HTTP.
+    suspend fun lookupExit(socksPort: Int, enabled: Boolean, trace: Boolean = false): ExitLocation? {
+        if (!enabled || socksPort !in 1024..65535) return null
+        return suspendCancellableCoroutine { continuation ->
+            val url = if (trace) "https://www.cloudflare.com/cdn-cgi/trace" else "https://ipwho.is/"
+            val request = Request.Builder().url(url)
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Connection", "close").build()
+            val call = socksClient(socksPort, 6000).newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    continuation.resume(null)
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) return@use null
+                            val body = it.peekBody(16385L)
+                            if (body.contentLength() > 16384L) return@use null
+                            if (trace) parseTrace(body.string()) else parseExit(body.string())
+                        }
+                    }.getOrNull()
+                    continuation.resume(result)
+                }
+            })
+        }
     }
 
     /** Country of the server IP, which is not the exit country. Null unless [enabled]. */
@@ -241,12 +281,15 @@ object NodeAnalyzer {
             val value = runCatching {
                 client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    val root = Json.parseToJsonElement(resp.body?.string().orEmpty()) as? JsonObject
+                    val root = Json.parseToJsonElement(resp.peekBody(16_384L).string()) as? JsonObject
                     val code = (root?.get("country_code") as? JsonPrimitive)?.content?.trim()?.uppercase()
                     code?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
                 }
             }.getOrNull()
-            synchronized(countryCache) { countryCache[key] = now to value }
+            synchronized(countryCache) {
+                if (countryCache.size >= 1024) countryCache.remove(countryCache.keys.first())
+                countryCache[key] = now to value
+            }
             value
         }
 
@@ -275,8 +318,8 @@ object NodeAnalyzer {
                             Request.Builder().url(url)
                                 .header("Accept", "application/dns-message").post(body).build()
                         ).execute().use { resp ->
-                            val bytes = resp.body?.bytes() ?: ByteArray(0)
-                            resp.isSuccessful && bytes.size >= 12 &&
+                            val bytes = resp.peekBody(65_536L).bytes()
+                            resp.isSuccessful && bytes.size in 12..65535 &&
                                 bytes[0] == 0x12.toByte() && bytes[1] == 0x34.toByte() &&
                                 (bytes[2].toInt() and 0x80) != 0 && (bytes[3].toInt() and 0x0F) == 0
                         }

@@ -3,6 +3,9 @@ package com.nightline.ng.ui.screens
 import com.nightline.ng.engines.api.label
 import com.nightline.ng.engines.api.displayLabel
 import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,9 +113,9 @@ internal fun HomeScreen(
 ) {
     val isFa = settings.isPersian
     val scope = rememberCoroutineScope()
-    val smartState by smartCoordinator.state.collectAsState()
+    val smartState by smartCoordinator.state.collectAsStateWithLifecycle()
     var realDelayMs by remember { mutableStateOf<Int?>(null) }
-    var delayBusy by remember { mutableStateOf(false) }
+    var delayBusy by remember(connectedSince, activeProfile?.id, connectionState) { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var fallbackTriedFor by remember { mutableStateOf<String?>(null) }
     var nowElapsed by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
@@ -126,10 +129,14 @@ internal fun HomeScreen(
     // must not relabel the running session.
     val shownMode = if (active) sessionMode else settings.operatingMode
 
-    LaunchedEffect(connectedSince, connected) {
-        while (connectedSince != null && connected) {
-            nowElapsed = SystemClock.elapsedRealtime()
-            delay(1000L)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, connectedSince, connected) {
+        if (connectedSince == null || !connected) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                nowElapsed = SystemClock.elapsedRealtime()
+                delay(1000L)
+            }
         }
     }
 
@@ -257,8 +264,9 @@ internal fun HomeScreen(
             }
         }
 
-        if (connected && activeProfile != null) {
-            androidx.compose.runtime.key(connectedSince, activeProfile.id, sessionPort) {
+        if (connected && connectedSince != null && activeProfile != null) {
+            val recovery by NightLineVpnService.recoveryCount.collectAsStateWithLifecycle()
+            androidx.compose.runtime.key(connectedSince, activeProfile.id, sessionPort, recovery) {
                 ExitInfo(store, settings, sessionPort, activeProfile.kind == ProfileKind.AMNEZIAWG)
             }
         }
@@ -267,19 +275,19 @@ internal fun HomeScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (activeProfile != null) {
+                if (activeProfile != null && !active) {
                     CountryBadge(profileBadge(activeProfile))
                 } else {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.padding(end = NL.space12).size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Icon(if (activeProfile != null) Icons.Rounded.Layers else Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
                 }
                 Column(modifier = Modifier.weight(1f).padding(end = NL.space12)) {
                     Text(
-                        text = activeProfile?.label ?: L(isFa, "افزودن اولین سرور", "Add your first server"),
+                        text = activeProfile?.let { if (active) L(isFa, "کانفیگ · ", "Profile · ") + it.label else it.label } ?: L(isFa, "افزودن اولین سرور", "Add your first server"),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         softWrap = false,
@@ -349,8 +357,8 @@ internal fun HomeScreen(
             }
         }
         if (connected) {
-            val down by NightLineVpnService.downlinkHistory.collectAsState()
-            val up by NightLineVpnService.uplinkHistory.collectAsState()
+            val down by NightLineVpnService.downlinkHistory.collectAsStateWithLifecycle()
+            val up by NightLineVpnService.uplinkHistory.collectAsStateWithLifecycle()
             NLCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(L(isFa, "ترافیک زنده", "Live traffic"), style = MaterialTheme.typography.titleMedium)
@@ -372,15 +380,16 @@ internal fun HomeScreen(
                     onClick = {
                         delayBusy = true
                         scope.launch {
-                            val measured = NodeAnalyzer.measureRealHttp204Delay(
-                                sessionPort,
-                                settings.toRuntimeOptions().realDelayUrl
-                            )
-                            realDelayMs = measured
-                            store.recordTestResult(activeProfile.id, measured)
-                            notice = if (measured > 0) null
-                            else L(isFa, "پاسخ نگرفت.", "No response.")
-                            delayBusy = false
+                            try {
+                                val samples = NodeAnalyzer.measureColdWarmRealDelay(
+                                    sessionPort, settings.toRuntimeOptions().realDelayUrl)
+                                if (NightLineVpnService.connectedSince.value != connectedSince ||
+                                    NightLineVpnService.runningProfile.value?.id != activeProfile.id ||
+                                    NightLineVpnService.serviceState.value != ConnectionState.CONNECTED) return@launch
+                                val measured = samples.warmMs.takeIf { it > 0 } ?: samples.coldMs
+                                realDelayMs = measured
+                                withContext(Dispatchers.IO) { store.recordTestResult(activeProfile.id, measured) }
+                            } finally { delayBusy = false }
                         }
                     },
                     modifier = Modifier.heightIn(min = NL.touch)

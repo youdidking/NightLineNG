@@ -209,6 +209,24 @@ class NightLineStore(context: Context) {
      * [delayMs] is a failure and is kept as -1 so the UI can show "unreachable"
      * rather than a stale good number.
      */
+    // One atomic write per run. Discard results for profiles edited during the test.
+    fun saveBatch(snapshot: List<ProfileConfig>, results: Map<String,Int>) {
+        if (results.isEmpty()) return
+        val before = snapshot.associateBy { it.id }
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val next = _profiles.value.map { item ->
+                val ms = results[item.id] ?: return@map item
+                if (before[item.id]?.rawConfig != item.rawConfig || before[item.id]?.chainProfileId != item.chainProfileId)
+                    return@map item
+                item.copy(lastPingMs = if (ms > 0) ms else -1, lastTestedMillis = now,
+                    successCount = item.successCount + if (ms > 0) 1 else 0,
+                    failureCount = item.failureCount + if (ms > 0) 0 else 1)
+            }
+            if (next != _profiles.value) applyProfiles(next)
+        }
+    }
+
     fun recordTestResult(id: String, delayMs: Int, success: Boolean = delayMs > 0) = synchronized(lock) {
         if (_profiles.value.none { it.id == id }) return@synchronized
         val now = System.currentTimeMillis()
@@ -235,7 +253,7 @@ class NightLineStore(context: Context) {
         val udpOnly = profile.kind == ProfileKind.WIREGUARD || profile.kind == ProfileKind.MASQUE ||
             profile.kind == ProfileKind.AMNEZIAWG ||
             profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER || profile.kind == ProfileKind.PSIPHON ||
-            raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
+            raw.startsWith("hysteria://") || raw.startsWith("hysteria2://") || raw.startsWith("hy2://") || raw.startsWith("tuic://")
         if (!udpOnly) recordTestResult(id, pingMs)
     }
 
@@ -293,9 +311,9 @@ class NightLineStore(context: Context) {
                     else -> Fetched.Body(
                         resp.body?.let { body ->
                             if (body.contentLength() > 4_000_000L) throw IllegalStateException("Subscription response too large")
-                            body.string().also {
-                                if (it.length > 4_000_000) throw IllegalStateException("Subscription response too large")
-                            }
+                            val bounded = resp.peekBody(4_000_001L)
+                            if (bounded.contentLength() > 4_000_000L) throw IllegalStateException("Subscription response too large")
+                            bounded.string()
                         }.orEmpty(),
                         resp.header("ETag"),
                         listOf(

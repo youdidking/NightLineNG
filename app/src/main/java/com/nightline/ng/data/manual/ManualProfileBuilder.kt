@@ -28,6 +28,7 @@ enum class ManualProtocol(val label: String, val defaultPort: Int) {
     SOCKS("SOCKS5", 1080),
     HTTP("HTTP", 8080),
     HTTPS_PROXY("HTTPS", 443),
+    HYSTERIA("Hysteria 1", 443),
     HYSTERIA2("Hysteria2", 443),
     ANYTLS("AnyTLS", 443),
     TUIC("TUIC", 443),
@@ -40,6 +41,8 @@ data class ManualProfileFields(
     val port: String = "443",
     val uuid: String = "",
     val password: String = "",
+    val uploadLimit: String = "10",
+    val downloadLimit: String = "50",
     val username: String = "",
     val method: String = "aes-256-gcm",
     val network: String = "tcp",
@@ -114,6 +117,16 @@ object ManualProfileBuilder {
             ManualProtocol.SOCKS -> plainProxy("socks5", name, host, port, fields)
             ManualProtocol.HTTPS_PROXY -> plainProxy("https-proxy", name, host, port, fields)
             ManualProtocol.HTTP -> plainProxy("http", name, host, port, fields)
+            ManualProtocol.HYSTERIA -> {
+                val params = linkedMapOf<String,String>()
+                for ((k,v) in listOf("upmbps" to fields.uploadLimit,"downmbps" to fields.downloadLimit)) {
+                    require((v.toIntOrNull() ?: 0) in 1..100000) { "Bandwidth must be 1–100000 Mbps" }
+                    params[k] = v
+                }
+                optionalHost(fields.sni, "SNI")?.let { params["peer"] = it }
+                if (fields.password.isNotEmpty()) params["auth"] = fields.password
+                uri("hysteria", "", host, port, params, name)
+            }
             ManualProtocol.HYSTERIA2 -> hysteria2(name, host, port, fields)
             ManualProtocol.ANYTLS -> {
                 require(fields.password.isNotBlank()) { "AnyTLS needs a password." }

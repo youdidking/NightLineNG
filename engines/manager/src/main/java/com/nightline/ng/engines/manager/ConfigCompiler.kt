@@ -600,8 +600,11 @@ object ConfigCompiler {
         // meant; the pin wins, as in v2rayNG.
         val insecure = pinned == null && (opts.allowInsecure ||
             listOf("insecure", "allowinsecure", "allow_insecure").any { query[it] == "1" })
-        val alpn = (opts.alpnOverride.takeIf { it.isNotBlank() } ?: query["alpn"].orEmpty())
+        val requestedAlpn = (opts.alpnOverride.takeIf { it.isNotBlank() } ?: query["alpn"].orEmpty())
             .split(",").map { it.trim() }.filter { it.isNotBlank() }
+        // A WebSocket or HTTP Upgrade handshake starts in HTTP/1.1.
+        val alpn = if (network in setOf("ws","httpupgrade") && requestedAlpn.isNotEmpty())
+            listOf("http/1.1") else requestedAlpn
         // cipherSuites only reaches native Go TLS; with a uTLS fingerprint
         // the core would ignore it, so it is not emitted as decoration.
         val cipher = (opts.cipherSuites.takeIf { it.isNotBlank() } ?: query["cs"])
@@ -1073,7 +1076,7 @@ object ConfigCompiler {
             "httpupgrade" ->
                 """"transport":{"type":"httpupgrade","host":${q(headerHost)},"path":${q(path)}}"""
             "http", "h2" ->
-                """\"transport\":{\"type\":\"http\",\"host\":${arr(headerHost.split(",").map { it.trim() }.filter { it.isNotBlank() })},\"path\":${q(path)}}"""
+                """"transport":{"type":"http","host":${arr(headerHost.split(",").map { it.trim() }.filter { it.isNotBlank() })},"path":${q(path)}}"""
             // Never dial a different transport than the profile names.
             else -> throw IllegalArgumentException(
                 "sing-box cannot carry the '${query["type"]}' transport of this profile; use Xray for it."
@@ -1102,6 +1105,22 @@ object ConfigCompiler {
             val sni = query["sni"]?.takeIf { it.isNotBlank() } ?: host
             val userInfo = uri.userInfo ?: ""
             when {
+                lower.startsWith("hysteria://") -> {
+                    require(query["protocol"].orEmpty().lowercase() in setOf("", "udp")) { "Hysteria supports UDP here" }
+                    fun rate(key: String, fallback: Int): Int {
+                        val value = query[key] ?: return fallback
+                        return requireNotNull(value.toIntOrNull()?.takeIf { it in 1..100000 }) { "Invalid Hysteria bandwidth" }
+                    }
+                    val auth = query["auth"] ?: userInfo
+                    val peer = query["peer"]?.takeIf { it.isNotBlank() } ?: sni
+                    """{${fields(
+                        """"type":"hysteria","tag":"proxy","server":${q(host)},"server_port":$port""",
+                        """"up_mbps":${rate("upmbps",10)},"down_mbps":${rate("downmbps",50)}""",
+                        if (auth.isEmpty()) "" else """"auth_str":${q(auth)}""",
+                        query["obfs"]?.let { """"obfs":${q(it)}""" } ?: "",
+                        """"tls":${singBoxTls(query, peer, opts)}"""
+                    )}}"""
+                }
                 lower.startsWith("hysteria2://") || lower.startsWith("hy2://") -> {
                     val obfs = query["obfs"]?.takeIf { it.isNotBlank() }
                     """{${fields(

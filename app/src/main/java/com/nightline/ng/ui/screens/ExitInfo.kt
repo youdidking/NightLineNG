@@ -26,12 +26,19 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     }
     var once by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
+    var trace by remember { mutableStateOf(false) }
     val enabled = settings.onlineCountryLookup || once
-    var location by remember(enabled, refresh) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
-    var loading by remember(enabled, refresh) { mutableStateOf(enabled) }
-    LaunchedEffect(enabled, refresh) {
+    var location by remember(enabled, refresh, trace) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
+    var loading by remember(enabled, refresh, trace) { mutableStateOf(enabled) }
+    LaunchedEffect(enabled, refresh, trace) {
         if (enabled) {
-            location = NodeAnalyzer.lookupExit(port, true)
+            location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    NodeAnalyzer.lookupExit(port, true, trace)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) { null }
+            }
             loading = false
         }
     }
@@ -49,7 +56,7 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
                     !enabled -> Text(L(fa, "استعلام از ipwho.is با اتصال فعلی", "Check via ipwho.is on this connection"),
                         style = MaterialTheme.typography.bodySmall)
                     loading -> Text(L(fa, "در حال بررسی…", "Checking…"), style = MaterialTheme.typography.bodySmall)
-                    current != null -> Text(current.address, style = MonoStyle, color = MaterialTheme.colorScheme.primary)
+                    current != null -> Text(current.address, style = MonoStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = MaterialTheme.colorScheme.primary)
                     else -> Text(L(fa, "پاسخی دریافت نشد", "No response"), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -63,9 +70,20 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
             }
         }
         if (enabled) {
+            if (!loading) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (trace) "Cloudflare" else "ipwho.is",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { trace = !trace }) {
+                        val other = if (trace) "ipwho.is" else "Cloudflare"
+                        Text(L(fa, "بررسی با $other", "Check via $other"))
+                    }
+                }
+            }
             SettingSwitch(title = L(fa, "بررسی خودکار با ipwho.is", "Auto-check with ipwho.is"),
                 checked = settings.onlineCountryLookup,
                 onCheckedChange = { value ->
+                    trace = false
                     if (!value) once = false
                     store.updateSettings { it.copy(onlineCountryLookup = value) }
                 })
