@@ -3,7 +3,8 @@ package com.nightline.ng.engines.manager
 import android.content.Context
 import android.os.Build
 import java.io.File
-import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,26 +12,58 @@ import kotlinx.coroutines.withContext
 object PattRuntime {
     val modes = listOf("psiphon","tor","wg","masque","gool","gool-classic","mim")
     private val pattern = Regex("patt://(psiphon|tor|wg|masque|gool|gool-classic|mim)/(auto|[A-Z]{2})/(auto|direct|cdn|h2|h3)/(auto|first|never)")
-    fun valid(raw:String) = pattern.matches(raw)
+    private val extras=Regex("([01])/([01])/([01])/(auto|on|off)/(auto|only|off)/(90|180|300)/(auto|alternate)")
+    fun valid(raw:String):Boolean {
+        val base=raw.substringBefore('?')
+        val match=pattern.matchEntire(base) ?: return false
+        if(base!=raw && !extras.matches(raw.substringAfter('?'))) return false
+        val (mode,region,transport,bridge)=match.destructured
+        return when(mode) {
+            "psiphon" -> transport in setOf("auto","direct","cdn") && bridge=="auto"
+            "tor" -> transport=="auto" && region=="auto"
+            else -> bridge=="auto" && transport in setOf("auto","h2","h3") && base==raw
+        }
+    }
+    fun options(raw:String):List<String> {
+        require(valid(raw))
+        return raw.substringAfter('?',"0/0/0/auto/auto/180/auto").split('/')
+    }
+    fun overlay(raw:String):String {
+        val o=options(raw)
+        return buildJsonObject {
+            put("EstablishTunnelTimeoutSeconds",o[5].toInt())
+            if(o[0]=="1") put("AggressiveEstablishment",true)
+            if(o[1]=="1") put("NetworkLatencyMultiplierLambda",0.1)
+            if(o[6]=="alternate") putJsonArray("DNSResolverAlternateServers") {
+                listOf("1.1.1.1","1.0.0.1","8.8.8.8","8.8.4.4").forEach { add(it) }
+            }
+        }.toString()
+    }
     fun home(ctx:Context) = File(ctx.noBackupFilesDir,"patt").apply { mkdirs() }
 
     fun prepare(context:Context, raw:String, port:Int):List<String> {
-        require(Build.VERSION.SDK_INT>=29) { "PattNG requires Android 10+" }
-        val (mode,region,transport,bridges)=requireNotNull(pattern.matchEntire(raw)).destructured
+        require(Build.VERSION.SDK_INT>=29) { "This mode requires Android 10+" }
+        val o=options(raw)
+        val (mode,region,transport,bridges)=requireNotNull(pattern.matchEntire(raw.substringBefore('?'))).destructured
         val args=mutableListOf(File(context.applicationInfo.nativeLibraryDir,"libpatt.so").absolutePath,
             "--bind","127.0.0.1:$port","--log-level","info")
         when(mode) {
             "psiphon" -> {
                 require(transport in listOf("auto","direct","cdn"))
+                args.addAll(listOf("--psiphon-only","--psiphon-mode",transport))
+                if(o[3]!="auto") args.addAll(listOf("--psiphon-tactics",if(o[3]=="on") "1" else "0"))
+                if(o[2]=="0") {
                 val entries=File(home(context),"servers.txt")
                 val tmp=File(home(context),"entries.tmp")
                 context.assets.open("patt/entries.txt").use { src -> tmp.outputStream().use { dest -> src.copyTo(dest) } }
                 check(tmp.length()>0 && tmp.renameTo(entries))
-                args.addAll(listOf("--psiphon-only","--psiphon-mode",transport,"--psiphon-server-entries",entries.absolutePath))
+                args.addAll(listOf("--psiphon-server-entries",entries.absolutePath))
+                }
                 if(region!="auto") args.addAll(listOf("--psiphon-region",region))
             }
             "tor" -> {
                 args.add("--tor-only")
+                if(bridges!="never" && o[4]!="auto") args.addAll(listOf("--tor-relays",o[4]))
                 if(bridges=="first") args.add("--tor-bridges")
                 if(bridges=="never") args.add("--no-tor-bridges")
             }
@@ -45,11 +78,17 @@ object PattRuntime {
         return args
     }
 
-    fun environment(ctx:Context,pb:ProcessBuilder) {
-        val dir=home(ctx)
+    fun environment(ctx:Context,pb:ProcessBuilder,raw:String?=null,dir:File=home(ctx)) {
         val native=ctx.applicationInfo.nativeLibraryDir
         pb.directory(dir)
         pb.environment().apply {
+            put("PATTNG_AETHER_OWNER",android.os.Process.myPid().toString())
+            if(raw!=null) put("PATTNG_AETHER_SESSION","1")
+            if(raw!=null && raw.startsWith("patt://psiphon/")) {
+                val file=File(dir,"psiphon-overlay.json")
+                file.writeText(overlay(raw))
+                put("AETHER_PSIPHON_CONFIG",file.absolutePath)
+            }
             put("HOME",dir.absolutePath)
             put("TMPDIR",ctx.cacheDir.absolutePath)
             put("AETHER_CONFIG",File(dir,"aether.toml").absolutePath)
@@ -65,18 +104,66 @@ object PattRuntime {
     }
 
     private val registering=java.util.concurrent.atomic.AtomicBoolean(false)
-    suspend fun register(ctx:Context,mode:String):Boolean=withContext(Dispatchers.IO) {
-        if(Build.VERSION.SDK_INT<29 || mode !in modes.drop(2) || !registering.compareAndSet(false,true)) return@withContext false
+    fun keys(mode:String):List<String> = when(mode) {
+        "wg" -> listOf("aether-wg.toml")
+        "masque" -> listOf("aether-masque.toml")
+        "gool" -> keys("masque")+"aether-masque-gool.toml"
+        "gool-classic" -> keys("wg")+"aether-wg-secondary.toml"
+        "mim" -> keys("masque")+"aether-masque-secondary.toml"
+        else -> error("Invalid mode")
+    }
+    suspend fun register(ctx:Context,mode:String):String=withContext(Dispatchers.IO) {
+        if(Build.VERSION.SDK_INT<29 || mode !in modes.drop(2) || !registering.compareAndSet(false,true)) return@withContext "busy"
         var process:Process?=null
+        val tmp=File(ctx.noBackupFilesDir,"renew-"+java.util.UUID.randomUUID())
         try {
-            val pb=ProcessBuilder(File(ctx.applicationInfo.nativeLibraryDir,"libpatt.so").absolutePath,"--register",mode)
-            environment(ctx,pb)
-            val p=pb.redirectErrorStream(true).redirectOutput(File("/dev/null")).start()
+            check(tmp.mkdirs())
+            val pb=ProcessBuilder(File(ctx.applicationInfo.nativeLibraryDir,"libpatt.so").absolutePath,
+                "--register",mode,"--log-level","info")
+            environment(ctx,pb,dir=tmp)
+            val p=pb.redirectErrorStream(true).start()
             process=p
-            p.waitFor(90,TimeUnit.SECONDS) && p.exitValue()==0
-        } catch (_:Exception) { false }
-        finally {
+            p.outputStream.close()
+            val status=java.util.concurrent.atomic.AtomicReference("failed")
+            val reader=kotlin.concurrent.thread(isDaemon=true) {
+                runCatching { p.inputStream.bufferedReader().useLines { lines -> lines.forEach { line ->
+                    when {
+                        line.contains("429") -> status.set("rate")
+                        line.contains("403") -> status.set("denied")
+                        line.contains("certificate",true) -> status.set("tls")
+                        line.contains("timeout",true) -> status.set("timeout")
+                    }
+                } } }
+            }
+            val deadline=android.os.SystemClock.elapsedRealtime()+240000
+            while(p.isAlive) {
+                if(android.os.SystemClock.elapsedRealtime()>=deadline) return@withContext "timeout"
+                delay(200)
+            }
+            reader.join(500)
+            if(p.exitValue()!=0) return@withContext status.get()
+            val names=keys(mode)
+            if(names.any { File(tmp,it).length()==0L }) return@withContext "missing"
+            val dest=home(ctx)
+            val done=mutableListOf<String>()
+            try {
+                for(name in names) {
+                    val old=File(dest,name)
+                    if(old.exists()) old.copyTo(File(tmp,"backup-"+name))
+                    check(File(tmp,name).renameTo(old))
+                    done.add(name)
+                }
+            } catch(ex:Exception) {
+                for(name in done) {
+                    val backup=File(tmp,"backup-"+name)
+                    if(backup.exists()) backup.renameTo(File(dest,name)) else File(dest,name).delete()
+                }
+                throw ex
+            }
+            "ok"
+        } catch (cancel:kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { "failed" } finally {
             runCatching { process?.destroyForcibly() }
+            runCatching { tmp.deleteRecursively() }
             registering.set(false)
         }
     }

@@ -32,7 +32,7 @@ data class MasqueRegistration(
 
 object AccountGenerators {
 
-    private const val REGISTER_TIMEOUT_MS = 60_000L
+    private const val REGISTER_TIMEOUT_MS = 85_000L
 
     /**
      * Registers the user's own MASQUE account with the bundled libusque.so.
@@ -86,7 +86,7 @@ object AccountGenerators {
             val output = StringBuffer()
             val reader = Thread {
                 runCatching {
-                    started.inputStream.bufferedReader().forEachLine { line -> output.append(line).append('\n') }
+                    started.inputStream.bufferedReader().forEachLine { line -> if(output.length<16384) output.append(line.take(2048)).append('\n') }
                 }
             }.apply { isDaemon = true; start() }
 
@@ -171,12 +171,12 @@ object AccountGenerators {
      * Cancellation is honoured between polls.
      */
     private suspend fun awaitExit(process: Process, timeoutMs: Long): Int? {
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         while (true) {
             try {
                 return process.exitValue()
             } catch (stillRunning: IllegalThreadStateException) {
-                if (System.currentTimeMillis() >= deadline) return null
+                if (android.os.SystemClock.elapsedRealtime() >= deadline) return null
                 coroutineContext.ensureActive()
                 delay(100)
             }

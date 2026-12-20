@@ -58,7 +58,8 @@ jobs:
           set -euo pipefail
           rustup target add "$TARGET"
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-          cargo build --locked --release --target "$TARGET" -p concord-desktop --bin concord
+          # Mirror bins/android/build.rs for the standalone Android executable.
+          cargo rustc --locked --release --target "$TARGET" -p concord-desktop --bin concord -- -C link-arg=-lc++abi -C link-arg=-Wl,-z,defs
           mkdir -p "stage/$ABI"
           "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "stage/$ABI/libconcord.so" "target/$TARGET/release/concord"
       - uses: actions/upload-artifact@v4
@@ -95,6 +96,18 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
           python3 tools/prepare_android.py
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: nttld/setup-ndk@v1
+        id: preview-ndk
+        with:
+          ndk-version: r27d
+      - name: Android MASQUE
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.preview-ndk.outputs.ndk-path }}
+        run: bash tools/android_usque.sh
       - name: Install standalone Concord
         uses: actions/download-artifact@v4
         with:
@@ -399,8 +412,8 @@ jobs:
           # 2. sing-box
           build_go_core "sing-box" "https://github.com/SagerNet/sing-box.git" "c56f922c48ebbc336ccc53acbc7ed8f1a71f24b3" "./cmd/sing-box" "libsingbox.so" "with_gvisor,with_quic,with_utls,with_wireguard,with_clash_api"
 
-          # 3. usque (MASQUE)
-          build_go_core "usque" "https://github.com/Diniboy1123/usque.git" "671805cc9fd54748ace416710c886d556fb33bd0" "." "libusque.so" ""
+          cd "$GITHUB_WORKSPACE"
+          ANDROID_NDK_ROOT="${{ steps.setup-ndk.outputs.ndk-path }}" bash tools/android_usque.sh
 
           ls -lh app/src/main/jniLibs/arm64-v8a/ app/src/main/jniLibs/armeabi-v7a/
 

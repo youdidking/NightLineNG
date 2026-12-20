@@ -81,10 +81,13 @@ internal fun SettingsScreen(
     settings: AppSettings,
     connectionState: ConnectionState,
     engineManager: MultiCoreEngineManager,
-    initialPage: SettingsPage = SettingsPage.ROOT
+    initialPage: SettingsPage = SettingsPage.ROOT,
+    onPage:(SettingsPage)->Unit
 ) {
     val isFa = settings.isPersian
-    var page by remember(initialPage) { mutableStateOf(initialPage) }
+    val page=initialPage
+    val rootScroll=rememberScrollState()
+    val subScroll=androidx.compose.runtime.key(page) { rememberScrollState() }
 
     fun title(target: SettingsPage): String = when (target) {
         SettingsPage.ROOT -> L(isFa, "تنظیمات", "Settings")
@@ -96,7 +99,7 @@ internal fun SettingsScreen(
         SettingsPage.ROUTING -> L(isFa, "مسیریابی", "Routing")
         SettingsPage.PER_APP -> L(isFa, "برنامه‌ها", "Per-app")
         SettingsPage.AUTOMATION -> L(isFa, "تست و خودکار", "Tests and automation")
-        SettingsPage.MASQUE -> "MASQUE"
+        SettingsPage.MASQUE -> "WARP / MASQUE"
         SettingsPage.WIREGUARD -> "WireGuard"
         SettingsPage.TOR_AETHER -> "Tor / Aether"
         SettingsPage.PSIPHON -> L(isFa, "سایفون", "Psiphon")
@@ -109,7 +112,7 @@ internal fun SettingsScreen(
         SettingsPage.ABOUT -> L(isFa, "درباره", "About")
     }
 
-    BackHandler(enabled = page != SettingsPage.ROOT) { page = SettingsPage.ROOT }
+    BackHandler(enabled = page != SettingsPage.ROOT) { onPage(SettingsPage.ROOT) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(NL.pagePadding),
@@ -122,7 +125,7 @@ internal fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { page = SettingsPage.ROOT }) {
+                IconButton(onClick = { onPage(SettingsPage.ROOT) }) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = L(isFa, "بازگشت", "Back")
@@ -143,11 +146,11 @@ internal fun SettingsScreen(
             SettingsPage.PER_APP -> PerAppPicker(store, settings, Modifier.weight(1f))
             SettingsPage.LOGS -> LogScreen(settings, connectionState, Modifier.weight(1f))
             else -> Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxSize().verticalScroll(if(page==SettingsPage.ROOT) rootScroll else subScroll),
                 verticalArrangement = Arrangement.spacedBy(NL.space12)
             ) {
                 when (page) {
-                    SettingsPage.ROOT -> SettingsIndex(settings, ::title) { page = it }
+                    SettingsPage.ROOT -> SettingsIndex(settings, ::title) { onPage(it) }
                     SettingsPage.GROUPS -> GroupBuilder(store, isFa)
                     SettingsPage.SYSTEM_VPN -> PlatformVpn(isFa, connectionState)
                     SettingsPage.HEALTH -> DeviceHealth(isFa)
@@ -167,7 +170,6 @@ internal fun SettingsScreen(
                     SettingsPage.ABOUT -> AboutSettings(settings)
                     SettingsPage.PER_APP, SettingsPage.LOGS -> Unit
                 }
-                Spacer(modifier = Modifier.height(NL.space16))
             }
         }
     }
@@ -207,7 +209,7 @@ private fun SettingsIndex(
             SettingsPage.SYSTEM_VPN to null,
             SettingsPage.GROUPS to null,
             SettingsPage.TOR_AETHER to null,
-            SettingsPage.PSIPHON to "Psiphon · 2.0.44",
+            SettingsPage.PSIPHON to L(isFa,"کشور و پروتکل","Region and protocol"),
             SettingsPage.SCANNER to null,
             SettingsPage.PANEL_INSTALLER to null
         ),
@@ -794,6 +796,14 @@ private fun AutomationSettings(
     var downloadBusy by remember { mutableStateOf(false) }
     var speed by remember(session) { mutableStateOf<String?>(null) }
     NLCard(title = L(isFa, "تست", "Tests")) {
+        Text(L(isFa,"مهلت هر آزمون مسیر، ثانیه","Timeout per path test, seconds"))
+        ChoiceChips(listOf("4","6","10","15","25").map { it to it },settings.probeSeconds.toString()) {
+            seconds -> store.updateSettings { it.copy(probeSeconds=seconds.toInt()) }
+        }
+        Text(L(isFa,"تعداد تست همزمان","Concurrent tests"))
+        ChoiceChips(listOf("1","2","3","4").map { it to it },settings.probeWorkers.toString()) {
+            count -> store.updateSettings { it.copy(probeWorkers=count.toInt()) }
+        }
         SavedTextField(
             fieldKey = "realDelayUrl",
             label = "HTTP 204 URL",
@@ -817,7 +827,7 @@ private fun AutomationSettings(
             onCheckedChange = { value -> store.updateSettings { it.copy(autoFallback = value) } }
         )
         SettingSwitch(
-            title = L(isFa, "IP و کشور خروجی از ipwho.is", "Exit IP and country via ipwho.is"),
+            title = L(isFa, "بررسی آنلاین IP و کشور خروجی", "Check exit IP and country online"),
             checked = settings.onlineCountryLookup,
             onCheckedChange = { value ->
                 store.updateSettings { it.copy(onlineCountryLookup = value) }

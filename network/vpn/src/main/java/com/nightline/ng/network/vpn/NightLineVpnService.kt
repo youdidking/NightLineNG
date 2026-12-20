@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import com.nightline.ng.engines.api.LinkProgress
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -289,6 +290,7 @@ abstract class NightLineVpnService : VpnService() {
             }
             _sessionMode.value = mode
             _lastError.value = null
+            LinkProgress.begin()
             _serviceState.value = ConnectionState.CONNECTING
 
             if (options.socksPort !in 1024..65534) {
@@ -393,12 +395,14 @@ abstract class NightLineVpnService : VpnService() {
         //    only. A listener is not a verified Internet path; the UI says
         //    so and the 204 test is a separate user action.
         _serviceState.value = ConnectionState.VERIFYING_DATAPATH
+        LinkProgress.reached(18)
         stage(gen, mode, "core: starting ${profile.preferredEngine.displayName} on 127.0.0.1:${options.socksPort}")
         val engineResult = engineManager.startSession(profile, options, options.socksPort, chainProfile)
         engineResult.exceptionOrNull()?.let { err ->
             throw SessionFailure(err.message ?: "Engine start failed.")
         }
         ensureCurrent(gen)
+        LinkProgress.reached(75)
         stage(gen, mode, "core: local SOCKS5 listener verified on 127.0.0.1:${options.socksPort}")
 
         if (proxyOnly) {
@@ -434,6 +438,7 @@ abstract class NightLineVpnService : VpnService() {
         )
         tunInterface = pfd
         ensureCurrent(gen)
+        LinkProgress.reached(90)
         stage(gen, mode, "TUN: established fd=${pfd.fd} mtu=$mtu ipv6=$ipv6Used")
 
         // 3. The bridge. The stage line comes first: if native code dies,
@@ -606,6 +611,7 @@ abstract class NightLineVpnService : VpnService() {
 
         // Resolve and build BEFORE establish(): DNS must not go into a TUN
         // with no peer yet. The settings string holds keys and is never logged.
+        LinkProgress.reached(18)
         stage(gen, mode, "core: resolving the AmneziaWG endpoint")
         val settings = runCatching {
             AmneziaWgUapi.build(wg, awg, AmneziaWgUapi.resolveEndpoint(wg.endpoint))
@@ -675,6 +681,7 @@ abstract class NightLineVpnService : VpnService() {
             "Failed to establish the AmneziaWG TUN interface " +
                 "(${established.exceptionOrNull()?.message ?: "establish() returned null"})."
         )
+        LinkProgress.reached(90)
         stage(gen, mode, "TUN: established fd=${pfd.fd} mtu=${wg.mtu}; starting AmneziaWG")
         // Ownership transfers in every native outcome; never close this fd
         // here. The one outcome native never sees is a linkage Error before
@@ -893,6 +900,8 @@ abstract class NightLineVpnService : VpnService() {
                     if (gen != generation.get() ||
                         _serviceState.value != ConnectionState.CONNECTED
                     ) return@withLock true
+                    LinkProgress.begin(true)
+                    LinkProgress.reached(18)
                     _serviceState.value = ConnectionState.VERIFYING_DATAPATH
                     var ok = false
                     for (attempt in 1..5) {

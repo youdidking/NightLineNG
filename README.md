@@ -28,11 +28,13 @@
 
 ### اتصال بدون وارد کردن لینک
 
-- **سایفون** در تنظیمات، کشور و روش را انتخاب کنید و «ذخیره و انتخاب» را بزنید. مسیر PattNG روی اندروید ۱۰ به بالا فایل JSON نمی‌خواهد.
-- **Tor** در تنظیمات Tor و Aether، کشور، عمر مدار و جداسازی مقصد را انتخاب کنید. تنظیم پل در کارت جداگانهٔ Tor با PattNG قرار دارد.
+- **سایفون** در تنظیمات، کشور و روش را انتخاب کنید و «ذخیره و انتخاب» را بزنید. اتصال داخلی روی اندروید ۱۰ به بالا فایل JSON نمی‌خواهد.
+- **Tor** در تنظیمات Tor و Aether، کشور، عمر مدار و جداسازی مقصد را انتخاب کنید. تنظیم پل در کارت «پل‌های Tor» قرار دارد.
 - **WARP** در MASQUE، پروتکل را انتخاب و پس از پذیرش شرایط، کلید را ثبت کنید. کشور خودکار برای شروع مناسب است. ثبت کلید و پذیرش منطقه به شبکه و سرویس وابسته‌اند.
 
-پرچم کنار نود از نشانی سرور و پایگاه DB-IP به دست می‌آید. برای نام‌های دامنه، تبدیل نام به IP ممکن است به DNS نیاز داشته باشد. برای دیدن **IP خروجی** پس از اتصال روی «نمایش» بزنید. درخواست از مسیر اتصال به ipwho.is می‌رود و امکان مقایسه با Cloudflare وجود دارد. در تونل مستقیم AmneziaWG این استعلام در دسترس نیست.
+برای انتخاب نود روی آن بزنید. برای انتخاب چند مورد، انگشتتان را روی نود نگه دارید. زیر نام هر نود مشخصات اتصال مثل `Aether · WG · 443` نمایش داده می‌شود. «خودکار» یعنی هسته هنگام اتصال انتخاب می‌کند. درصد کلی اتصال تخمینی است. در حالت Tor، اگر هسته پیشرفت راه‌اندازی را گزارش کند، درصد آن جداگانه نمایش داده می‌شود.
+
+پرچم کنار نود از نشانی سرور و پایگاه DB-IP به دست می‌آید. برای نام‌های دامنه، تبدیل نام به IP ممکن است به DNS نیاز داشته باشد. برای دیدن **IP خروجی** پس از اتصال روی «نمایش» بزنید. درخواست از داخل تونل ارسال می‌شود. در صورت پاسخ‌نگرفتن، سرویس دوم به‌طور خودکار بررسی می‌شود. در تونل مستقیم AmneziaWG این استعلام در دسترس نیست.
 
 </div>
 
@@ -75,4 +77,4 @@
 
 ### Credits
 
-[PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+[شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)

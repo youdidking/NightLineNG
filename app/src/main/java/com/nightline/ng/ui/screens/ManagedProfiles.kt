@@ -60,17 +60,27 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
     val ps=category=="psiphon"
     val context=LocalContext.current.applicationContext
     val scope=rememberCoroutineScope()
-    var mode by remember(category) { mutableStateOf(if(warp) "wg" else category) }
-    var region by remember(mode) { mutableStateOf("") }
-    var transport by remember(mode) { mutableStateOf("auto") }
-    var bridges by remember(mode) { mutableStateOf("auto") }
+    var mode by androidx.compose.runtime.saveable.rememberSaveable(category) { mutableStateOf(if(warp) "wg" else category) }
+    var region by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("") }
+    var transport by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
+    var bridges by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
+    var fast by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
+    var slow by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
+    var online by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
+    var alternate by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
+    var tactics by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
+    var relay by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
+    var limit by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("180") }
+    val saved by store.profiles.collectAsState()
+    val chosen by store.selectedProfileId.collectAsState()
     var agree by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember(mode,region,transport,bridges) { mutableStateOf("") }
     val regions=remember(ps) {
         if(ps) runCatching { context.assets.open("patt/regions.txt").bufferedReader().use { it.readLines() } }.getOrDefault(emptyList()) else null
     }
-    NLCard(title=when { ps->"Psiphon · PattNG"; warp->"WARP · PattNG"; else->"Tor · PattNG" }) {
+    NLCard(title=when { ps->"Psiphon"; warp->"WARP"; else->L(fa,"پل‌های Tor","Tor bridges") }) {
         if(ps) PsiphonIcon(Modifier.size(36.dp))
         if(Build.VERSION.SDK_INT<29) {
             Text(L(fa,"نیازمند اندروید ۱۰ یا بالاتر","Requires Android 10+"))
@@ -88,6 +98,26 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             ChoiceChips(listOf("auto" to "Auto","first" to L(fa,"اول پل","Bridge first"),
                 "never" to L(fa,"بدون پل","No bridges")),bridges) { bridges=it }
         }
+        if(!warp) {
+            TextButton(onClick={expanded=!expanded}) {
+                Text(L(fa,"تنظیمات پیشرفته","Advanced settings")+if(expanded) " −" else " +")
+            }
+            if(expanded && ps) {
+                SettingSwitch(title=L(fa,"تلاش سریع‌تر برای اتصال (Beast)","Aggressive establishment (Beast)"),checked=fast,onCheckedChange={fast=it})
+                SettingSwitch(title=L(fa,"مهلت بیشتر در شبکهٔ کند","Allow slower networks"),checked=slow,onCheckedChange={slow=it})
+                SettingSwitch(title=L(fa,"دریافت فهرست تازه هنگام اتصال","Fetch server list on connect"),checked=online,onCheckedChange={online=it})
+                SettingSwitch(title=L(fa,"DNS جایگزین","Alternate DNS"),checked=alternate,onCheckedChange={alternate=it})
+                Text(L(fa,"راهبردهای سرور","Server tactics"))
+                ChoiceChips(listOf("auto" to "Auto","on" to "On","off" to "Off"),tactics) { tactics=it }
+                Text(L(fa,"مهلت اتصال به ثانیه","Connection timeout in seconds"))
+                ChoiceChips(listOf("90","180","300").map { it to it },limit) { limit=it }
+            }
+            if(expanded && !ps && bridges!="never") {
+                Text(L(fa,"منبع پل","Bridge source"))
+                ChoiceChips(listOf("auto" to "Auto","only" to "Relays","off" to "BridgeDB"),relay) { relay=it }
+            }
+            if(expanded) Text(L(fa,"برای پروکسی بالادستی از منوی نود، زنجیره را انتخاب کنید.","Choose Chain in the node menu to add an upstream proxy."))
+        }
         if(warp) {
             Row {
                 Checkbox(agree,{agree=it},enabled=!busy)
@@ -97,22 +127,40 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 busy=true
                 scope.launch {
                     try {
-                        message=if(PattRuntime.register(context,mode)) L(fa,"ثبت شد.","Registered.")
-                        else L(fa,"ثبت نشد. اتصال و وضعیت سرویس را بررسی کنید.","Registration failed. Check connectivity and service availability.")
+                        message=when(PattRuntime.register(context,mode)) {
+                            "ok" -> L(fa,"کلیدها ثبت و ذخیره شدند.","Keys registered and saved.")
+                            "rate" -> L(fa,"درخواست زیاد است. بعداً امتحان کنید.","Rate limited. Retry later.")
+                            "tls" -> L(fa,"گواهی معتبر نیست. ساعت گوشی را بررسی کنید.","Check certificate and device clock.")
+                            "denied" -> L(fa,"سرویس درخواست را رد کرد.","Request denied.")
+                            "timeout" -> L(fa,"مهلت پاسخ تمام شد.","Registration timed out.")
+                            "missing" -> L(fa,"کلید ناقص است. کلید قبلی حفظ شد.","Incomplete keys. Previous keys kept.")
+                            else -> L(fa,"ثبت ناموفق بود. اتصال را بررسی کنید.","Registration failed. Check connectivity.")
+                        }
                     } finally { busy=false }
                 }
             }) { Text(if(busy) "…" else L(fa,"ثبت کلید","Register keys")) }
         }
         Button(enabled=!busy && (!warp || agree), onClick={
-            val raw="patt://$mode/${region.ifBlank { "auto" }}/$transport/$bridges"
+            val flags=listOf(fast,slow,online).joinToString("/") { if(it) "1" else "0" }
+            val extra="$flags/$tactics/${if(bridges=="never") "auto" else relay}/$limit/${if(alternate) "alternate" else "auto"}"
+            val raw="patt://$mode/${region.ifBlank { "auto" }}/$transport/$bridges"+if(warp || extra=="0/0/0/auto/auto/180/auto") "" else "?$extra"
             val old=store.profiles.value.firstOrNull { it.rawConfig==raw }
             val id=old?.id ?: UUID.randomUUID().toString()
-            if(old==null) store.addProfile(ProfileConfig(id,listOf(mode.uppercase(),region,transport,bridges)
-                .filter { it.isNotEmpty() && it!="auto" }.joinToString(" · "),"PattNG",preferredEngine=EngineType.PATT,rawConfig=raw))
+            if(old==null) store.addProfile(ProfileConfig(id,nextConfigName(saved,fa),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
         if(message.isNotBlank()) Text(message)
+        saved.filter { it.rawConfig.startsWith("patt://$mode/") }.forEach { p ->
+            TextButton(onClick={store.selectProfile(p.id)}) {
+                val detail=if('?' in p.rawConfig && PattRuntime.valid(p.rawConfig)) {
+                    val o=PattRuntime.options(p.rawConfig)
+                    if(ps) " · ${o[5]}s · ${o[3]}"+if(o[0]=="1") " · Beast" else "" else " · ${o[4]}"
+                } else ""
+                val cc=p.rawConfig.substringBefore('?').split('/').getOrNull(3)?.takeUnless { it=="auto" }
+                Text((if(chosen==p.id) "✓ " else "")+p.label+" · "+nodeDescriptor(p,fa)+(cc?.let { " · $it" } ?: "")+detail)
+            }
+        }
     }
 }

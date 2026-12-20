@@ -185,9 +185,9 @@ object NodeAnalyzer {
     ): RealDelayResult = withContext(Dispatchers.IO) {
         val target = url.trim()
         if (socksPort !in 1..65535 || !isHttpUrl(target)) return@withContext RealDelayResult(-1, -1)
-        fun once(): Int = socks204Delay(socksPort, target, timeoutMs)
-        val cold = once()
-        RealDelayResult(cold, if (cold > 0) once() else -1)
+        val first = socks204Delay(socksPort,target,timeoutMs)
+        val next=if(first<=0 && target==DEFAULT_PROBE) SECOND_PROBE else target
+        RealDelayResult(first,socks204Delay(socksPort,next,timeoutMs))
     }
 
     // Online country is opt-in only: it sends an address to a third party.
@@ -237,7 +237,7 @@ object NodeAnalyzer {
         val codes = java.util.Locale.getISOCountries().toSet()
     }
 
-    // The second provider runs only on a separate user tap. Never fall back to direct HTTP.
+    // Both providers require the active loopback SOCKS port. No direct HTTP fallback.
     suspend fun lookupExit(socksPort: Int, enabled: Boolean, trace: Boolean = false): ExitLocation? {
         if (!enabled || socksPort !in 1024..65535) return null
         return suspendCancellableCoroutine { continuation ->
@@ -463,13 +463,20 @@ object NodeAnalyzer {
      * configured URL, redirects not followed, and only an exact 204 counts.
      * -1 for anything else, including an unusable URL (Blueprint 3.4.3).
      */
+    private const val DEFAULT_PROBE="https://www.gstatic.com/generate_204"
+    private const val SECOND_PROBE="https://cp.cloudflare.com/generate_204"
+
     suspend fun measureRealHttp204Delay(
         socksPort: Int = 10808,
         url: String = "https://www.gstatic.com/generate_204",
         timeoutMs: Long = 6000
     ): Int = withContext(Dispatchers.IO) {
         if (socksPort !in 1..65535 || !isHttpUrl(url.trim())) -1
-        else socks204Delay(socksPort, url.trim(), timeoutMs)
+        else {
+            val first=socks204Delay(socksPort,url.trim(),timeoutMs)
+            if(first<=0 && url.trim()==DEFAULT_PROBE)
+                socks204Delay(socksPort,SECOND_PROBE,timeoutMs) else first
+        }
     }
 
     /**
@@ -484,7 +491,7 @@ object NodeAnalyzer {
      */
     private fun socks204Delay(socksPort: Int, url: String, timeoutMs: Long): Int = runCatching {
         val uri = URI(url)
-        val host = uri.host ?: return -1
+        val host = uri.host?.removeSurrounding("[","]") ?: return -1
         val https = uri.scheme == "https"
         val port = if (uri.port > 0) uri.port else if (https) 443 else 80
         val hostBytes = host.toByteArray(Charsets.US_ASCII)
@@ -533,7 +540,8 @@ object NodeAnalyzer {
             }
             val path = (uri.rawPath?.takeIf { it.isNotBlank() } ?: "/") +
                 (uri.rawQuery?.let { "?$it" } ?: "")
-            val hostHeader = if (host.contains(':')) "[$host]" else host
+            val hostHeader = (if (host.contains(':')) "[$host]" else host)+
+                (if(port==(if(https) 443 else 80)) "" else ":$port")
             socket.soTimeout = remainingMs().coerceAtLeast(1)
             socket.getOutputStream().apply {
                 write(("GET $path HTTP/1.1\r\nHost: $hostHeader\r\n" +
@@ -545,6 +553,7 @@ object NodeAnalyzer {
             val stream = socket.getInputStream()
             while (line.length < 256) {
                 if (remainingMs() <= 0) return -1
+                socket.soTimeout=remainingMs().coerceAtLeast(1)
                 val b = stream.read()
                 if (b < 0 || b == '\n'.code) break
                 if (b != '\r'.code) line.append(b.toChar())
@@ -602,7 +611,8 @@ object NodeAnalyzer {
     /** The profile's own server, or null when the config does not name one plainly. */
     fun extractHostPort(profile: ProfileConfig): Pair<String, Int>? {
         profile.masqueConfig?.let {
-            return if (it.endpointHost.isNotBlank()) it.endpointHost to it.endpointPort else null
+            val host=if(it.transport.equals("H2",true)) it.endpointH2Ipv4.ifBlank { it.endpointHost } else it.endpointHost
+            return if (host.isNotBlank()) host to it.connectPort else null
         }
         profile.wireGuard?.let { return UniversalConfigParser.splitHostPort(it.endpoint) }
         val raw = profile.rawConfig.trim()

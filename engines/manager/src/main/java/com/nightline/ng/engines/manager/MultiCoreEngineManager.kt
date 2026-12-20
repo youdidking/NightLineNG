@@ -238,12 +238,13 @@ class MultiCoreEngineManager(context: Context) {
                 -1
             } else {
                 runCatching { probe(port) }.getOrElse { err ->
+                    if(err is CancellationException) throw err
                     LogBus.log("EngineManager", "Delay probe failed: ${err.message}", "ERROR")
                     -1
                 }
             }
         } finally {
-            engine.stop()
+            withContext(NonCancellable) { engine.stop() }
         }
     }
 
@@ -325,7 +326,7 @@ class MultiCoreEngineManager(context: Context) {
 
     private fun chainProblem(profile: ProfileConfig, chainProfile: ProfileConfig): String? {
         if (chainProfile.chainProfileId != null) return "Only one chain hop is supported."
-        if (chainProfile.preferredEngine == EngineType.PSIPHON)
+        if (chainProfile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT))
             return "Psiphon can be the exit of a chain only."
         if (profile.id == chainProfile.id) {
             return "A profile cannot be its own chain hop."

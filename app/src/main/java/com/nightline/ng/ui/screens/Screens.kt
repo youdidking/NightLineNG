@@ -159,7 +159,7 @@ internal fun HomeScreen(
                     val options = current.toRuntimeOptions()
                         .copy(enableFragment = useFragment || current.enableFragment)
                     val measured = engineManager.testProfile(profile, options, port) { testPort ->
-                        NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl)
+                        NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs)
                     }
                     store.saveBatch(listOf(profile),mapOf(profile.id to measured))
                     measured
@@ -210,7 +210,7 @@ internal fun HomeScreen(
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(NL.pagePadding),
-        verticalArrangement = Arrangement.spacedBy(NL.space16)
+        verticalArrangement = Arrangement.spacedBy(NL.space12)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -236,9 +236,13 @@ internal fun HomeScreen(
                     }
                 }
             )
-            if (active) {
+            if(connectionState==ConnectionState.CONNECTING || connectionState==ConnectionState.VERIFYING_DATAPATH) {
                 Spacer(Modifier.height(NL.space8))
-                val mode = if(dnsOnly) "DNS · DoH" else if (shownMode == "PROXY_ONLY") "127.0.0.1:$sessionPort" else "VPN"
+                ProgressPanel(isFa,activeProfile?.preferredEngine?.displayName ?: "NightLine",settings.reducedMotion)
+            }
+            if (connected) {
+                Spacer(Modifier.height(NL.space8))
+                val mode = if(dnsOnly) "DNS · DoH" else if (shownMode == "PROXY_ONLY") L(isFa,"پروکسی محلی","Local proxy")+" · 127.0.0.1:$sessionPort" else "VPN"
                 val elapsed = if (connectedSince != null) {
                     val sec = ((nowElapsed - connectedSince) / 1000L).coerceAtLeast(0L)
                     String.format(java.util.Locale.US, "  ·  %02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
@@ -288,7 +292,7 @@ internal fun HomeScreen(
                 }
                 Column(modifier = Modifier.weight(1f).padding(end = NL.space12)) {
                     Text(
-                        text = activeProfile?.let { if (active) L(isFa, "کانفیگ · ", "Profile · ") + it.label else it.label } ?: L(isFa, "افزودن اولین سرور", "Add your first server"),
+                        text = activeProfile?.label ?: L(isFa, "افزودن اولین سرور", "Add your first server"),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         softWrap = false,
@@ -301,7 +305,7 @@ internal fun HomeScreen(
                         val hop = activeProfile.chainProfileId
                             ?.let { id -> allProfiles.find { it.id == id }?.label }
                         Text(
-                            text = "${nodeDescriptor(activeProfile)} · ${activeProfile.group.displayLabel()}" +
+                            text = remember(activeProfile,isFa) { nodeDescriptor(activeProfile,isFa) } +
                                 (hop?.let { " · ${L(isFa, "زنجیره", "chain")}: $it" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -345,7 +349,7 @@ internal fun HomeScreen(
                 Triple(SettingsPage.PSIPHON, L(isFa, "سایفون", "Psiphon"), Icons.Rounded.Public),
                 Triple(SettingsPage.TOR_AETHER, "Tor / Aether", Icons.Rounded.Layers),
                 Triple(SettingsPage.WIREGUARD, "WireGuard", Icons.Rounded.Shield),
-                Triple(SettingsPage.MASQUE, "MASQUE", Icons.Rounded.Cloud)
+                Triple(SettingsPage.MASQUE, "WARP / MASQUE", Icons.Rounded.Cloud)
             )
             choices.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NL.space12)) {
@@ -393,11 +397,11 @@ internal fun HomeScreen(
                         scope.launch {
                             try {
                                 val samples = NodeAnalyzer.measureColdWarmRealDelay(
-                                    sessionPort, settings.toRuntimeOptions().realDelayUrl)
+                                    sessionPort, settings.toRuntimeOptions().realDelayUrl,settings.toRuntimeOptions().probeMs)
                                 if (NightLineVpnService.connectedSince.value != connectedSince ||
                                     NightLineVpnService.runningProfile.value?.id != activeProfile.id ||
                                     NightLineVpnService.serviceState.value != ConnectionState.CONNECTED) return@launch
-                                val measured = samples.warmMs.takeIf { it > 0 } ?: samples.coldMs
+                                val measured = listOf(samples.warmMs,samples.coldMs).filter { it>0 }.minOrNull() ?: -1
                                 realDelayMs = measured
                                 withContext(Dispatchers.IO) { store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured)) }
                             } finally { delayBusy = false }

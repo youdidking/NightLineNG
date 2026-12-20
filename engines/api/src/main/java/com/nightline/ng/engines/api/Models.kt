@@ -24,7 +24,7 @@ enum class EngineType(
     // API 26, so the adapter refuses it below that instead of breaking API 24.
     TOR("Tor", "libtor.so"),
     AETHER("Aether", "libaether.so"),
-    PATT("Aether · PattNG", "libpatt.so"),
+    PATT("Aether (P83)", "libpatt.so"),
     CONCORD("Concord","libconcord.so"),
     PSIPHON("Psiphon", "libgojni.so")
 }
@@ -143,6 +143,7 @@ data class RuntimeOptions(
     val disableDnsCache: Boolean = false,
     val dnsOnly:Boolean=false,
     val fallbackDoh:String="",
+    val probeMs:Long=6000L,
     val masqueRequirePq: Boolean = false,
     val masqueAlwaysReconnect: Boolean = false,
     val tcpFastOpen: Boolean = false

@@ -143,8 +143,8 @@ class NightLineStore(context: Context) {
         }
         // The manager and compiler build both dialerProxy (Xray) and detour
         // (sing-box URI); a WireGuard endpoint has no verified detour.
-        if (hop.preferredEngine == EngineType.PSIPHON) return "Psiphon must be the exit."
-        if (profile.preferredEngine !in setOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.PSIPHON)) {
+        if (hop.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT)) return "Psiphon must be the exit."
+        if (!profile.rawConfig.startsWith("patt://psiphon/") && !profile.rawConfig.startsWith("patt://tor/") && profile.preferredEngine !in setOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.PSIPHON)) {
             return "Choose Xray, sing-box URI or Psiphon as the exit."
         }
         if (profile.wireGuard != null || profile.kind == ProfileKind.WIREGUARD ||

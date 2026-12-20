@@ -16,7 +16,7 @@ texts, and not legal advice.
 | Android NDK runtime | r28c ARM64 | LLVM runtime licences | libc++_shared.so with 16 KiB alignment. See bundled NDK NOTICE. |
 | XTLS/Xray-core | `ea4ba94dc7e678920fbd9ead8ce0b0194ff7a4e2` | MPL-2.0 | separate executable |
 | SagerNet/sing-box | `c56f922c48ebbc336ccc53acbc7ed8f1a71f24b3` | GPL-3.0-or-later + name/affiliation condition in its LICENSE | separate executable; NightLineNG is independent and not affiliated with SagerNet |
-| Diniboy1123/usque | `671805cc9fd54748ace416710c886d556fb33bd0` | MIT | separate executable |
+| Diniboy1123/usque | `671805cc9fd54748ace416710c886d556fb33bd0` | MIT | built for Android by `tools/android_usque.sh` |
 | heiher/hev-socks5-tunnel | `74a76b9eca60f34b72f333f8664d353a0c9adf20` | MIT | JNI library |
 | amnezia-vpn/amneziawg-go | `1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11` | MIT (Go deps incl. x/sys, x/crypto, x/net BSD-3-Clause; uber atomic MIT) | cgo/JNI bridge |
 | youdidking/NightLine panel | `07b5cf84b20b956af79ea032a66b253c04d2d113`, 2.6.3, hash-checked | **non-commercial + attribution** | asset; its LICENSE, FONT_LICENSES.txt and THIRD_PARTY_NOTICES.txt ship beside it |
@@ -66,7 +66,7 @@ DrAlanK/Alan-RIP-Dpi-Android (AGPL-3.0 + NOTICE conditions,
 `18bfc53ab80eb6d1596848912344d131f3b0de72`), CluvexStudio/ZedSecure
 (AGPL-3.0, `e8793030524ff5bbc71b11077b5baae928eecb48`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
-shirokhorshid and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
+[shirokhorshid](https://github.com/shirokhorshid/shirokhorshid-android/tree/2c719306c2340938cbafcb3dc59c8e03173bcf8c) and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
 The Psiphon Android library and the PattNG CLI are separate integration paths.
-The 1.4.0 preview (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
+The 1.5.0 preview (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
 v1.0.0 ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.

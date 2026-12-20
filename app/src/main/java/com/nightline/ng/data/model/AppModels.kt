@@ -114,6 +114,8 @@ data class AppSettings(
     val blockQuic: Boolean = false,
     val disableDnsCache: Boolean = false,
     val fallbackDoh:String="",
+    val probeSeconds:Int=6,
+    val probeWorkers:Int=3,
     val masqueRequirePq: Boolean = false,
     val masqueAlwaysReconnect: Boolean = false,
     val tcpFastOpen: Boolean = false
@@ -171,6 +173,7 @@ data class AppSettings(
         blockQuic = blockQuic,
         disableDnsCache = disableDnsCache,
         fallbackDoh = fallbackDoh.trim(),
+        probeMs=probeSeconds.coerceIn(4,25)*1000L,
         masqueRequirePq = masqueRequirePq,
         masqueAlwaysReconnect = masqueAlwaysReconnect,
         tcpFastOpen = tcpFastOpen

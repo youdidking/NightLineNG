@@ -90,6 +90,7 @@ private enum class MainTab(
 
 class MainActivity : ComponentActivity() {
 
+    private var lastLaunchMs = -1000L
     private var pendingIntent: Intent? = null
 
     private val vpnPermissionLauncher = registerForActivityResult(
@@ -143,7 +144,10 @@ class MainActivity : ComponentActivity() {
                     store = store,
                     onStartSession = { prepared ->
                         // Proxy-only opens no TUN, so no VPN consent is asked for.
-                        if (pendingIntent == null && !isFinishing && !isDestroyed) {
+                        val now=android.os.SystemClock.elapsedRealtime()
+                        if (pendingIntent == null && !isFinishing && !isDestroyed && now-lastLaunchMs>=800L &&
+                            NightLineVpnService.serviceState.value in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR)) {
+                            lastLaunchMs=now
                             try {
                                 val prep = if (prepared.proxyOnly) null else VpnService.prepare(this)
                                 if (prep != null) {
@@ -197,7 +201,7 @@ private fun NightLineApp(
     val runningProfile by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
     val runningPort by NightLineVpnService.runningPort.collectAsStateWithLifecycle()
     val activeProfile = runningProfile ?: profiles.find { it.id == selectedId }
-    var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
+    var settingsPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -286,8 +290,9 @@ private fun NightLineApp(
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
                         onClick = {
-                            if (tab == MainTab.SETTINGS) settingsPage = SettingsPage.ROOT
-                            navController.navigate(tab.route) {
+                            if(currentRoute==tab.route) {
+                                if(tab==MainTab.SETTINGS) settingsPage=SettingsPage.ROOT
+                            } else navController.navigate(tab.route) {
                                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
@@ -403,6 +408,7 @@ private fun NightLineApp(
                 composable(MainTab.SETTINGS.route) {
                     SettingsScreen(
                         initialPage = settingsPage,
+                        onPage = { settingsPage=it },
                         store = store,
                         settings = settings,
                         connectionState = connState,

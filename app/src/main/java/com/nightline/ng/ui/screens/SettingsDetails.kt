@@ -68,8 +68,15 @@ import java.util.UUID
 @Composable
 internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
-    ManagedProfiles(store,isFa,"warp")
-    WarpFavorites(store,isFa)
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if(Build.VERSION.SDK_INT>=29) "warp" else "usque") }
+    val methods=buildList {
+        if(Build.VERSION.SDK_INT>=29) add("warp" to "WARP")
+        add("usque" to "MASQUE")
+        add("best" to L(isFa,"برترین‌ها","Top routes"))
+    }
+    ChoiceChips(methods,section) { section=it }
+    if(section=="warp") { ManagedProfiles(store,isFa,"warp"); return }
+    if(section=="best") { WarpFavorites(store,isFa); return }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val profiles by store.profiles.collectAsState()
@@ -125,7 +132,8 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
         Spacer(modifier = Modifier.height(NL.space8))
         Button(
             enabled = consent && !busy,
-            onClick = {
+            onClick = start@{
+                if(busy) return@start
                 busy = true
                 message = null
                 log = null
@@ -143,7 +151,7 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
                             store.addProfile(
                                 ProfileConfig(
                                     id = profileId,
-                                    name = "MASQUE (${registration.metadata.transport})",
+                                    name = nextConfigName(profiles,isFa),
                                     group = "MASQUE",
                                     kind = ProfileKind.MASQUE,
                                     preferredEngine = EngineType.MASQUE,
@@ -155,9 +163,12 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
                             // write is read back; the registration directory
                             // with the same secret does not stay behind.
                             if (store.profiles.value.any { it.id == profileId }) {
+                                store.selectProfile(profileId)
                                 runCatching { File(registration.configPath).parentFile?.deleteRecursively() }
                             }
-                            message = L(
+                            message = if(store.selectedProfileId.value!=profileId)
+                                L(isFa,"ذخیره یا انتخاب حساب ناموفق بود.","Could not save or select account.")
+                            else L(
                                 isFa,
                                 "حساب MASQUE ذخیره شد: ${registration.metadata.endpointHost}:${registration.metadata.connectPort}",
                                 "MASQUE account saved: ${registration.metadata.endpointHost}:${registration.metadata.connectPort}"
@@ -178,8 +189,6 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
                 if (busy) L(isFa, "در حال ثبت‌نام…", "Registering…")
                 else L(isFa, "ساخت حساب", "Create account")
             )
-        }
-        if (!consent) {
         }
         if (message != null) {
             Spacer(modifier = Modifier.height(NL.space8))
@@ -445,7 +454,7 @@ internal fun EndpointSettings(
                                         val options = current.toRuntimeOptions()
                                         val delay = if (port == null) -1 else {
                                             engineManager.testProfile(candidate, options, port) { testPort ->
-                                                NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl)
+                                                NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs)
                                             }
                                         }
                                         if (delay > 0) {
@@ -543,7 +552,14 @@ private fun ProfileOptionField(
 @Composable
 internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
-    ManagedProfiles(store,isFa,"tor")
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("tor") }
+    val modes=buildList {
+        add("tor" to "Tor")
+        if(Build.VERSION.SDK_INT>=29) add("bridge" to L(isFa,"پل‌های Tor","Tor bridges"))
+        add("aether" to "Aether")
+    }
+    ChoiceChips(modes,section) { section=it }
+    if(section=="bridge") { ManagedProfiles(store,isFa,"tor"); return }
     val profiles by store.profiles.collectAsState()
     var exitCountry by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("10") }
@@ -564,7 +580,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
     var reconnectSeconds by remember { mutableStateOf("0") }
     var noProfileRetry by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    NLCard(title = "Tor") {
+    if(section=="tor") NLCard(title = "Tor") {
         Spacer(modifier = Modifier.height(NL.space8))
         CountryMenu(isFa,exitCountry) { exitCountry=it; message=null }
         Text(L(isFa,"عمر مدار، دقیقه","Circuit lifetime, minutes"))
@@ -578,10 +594,13 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                 if (cc.isNotEmpty() && (cc.uppercase() !in java.util.Locale.getISOCountries() && cc != "xk")) {
                     message = L(isFa, "کشور باید دو حرف باشد.", "The country must be two letters.")
                 } else {
-                    store.addProfile(
+                    val opts=TorConfig(cc,minutes.toInt(),isolated,v6)
+                    val prior=profiles.find { it.kind==ProfileKind.TOR && it.tor==opts }
+                    val id=prior?.id ?: UUID.randomUUID().toString()
+                    if(prior==null) store.addProfile(
                         ProfileConfig(
-                            id = UUID.randomUUID().toString(),
-                            name = if (cc.isEmpty()) "Tor" else "Tor (${cc.uppercase()})",
+                            id = id,
+                            name = "Tor · ${cc.ifEmpty { "Auto" }.uppercase()} · ${minutes}m"+(if(isolated) " · ISO" else "")+(if(v6) " · IPv6" else ""),
                             group = "Tor",
                             kind = ProfileKind.TOR,
                             preferredEngine = EngineType.TOR,
@@ -589,14 +608,15 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                             tor = TorConfig(cc,minutes.toInt(),isolated,v6)
                         )
                     )
-                    message = L(isFa, "پروفایل Tor ذخیره شد.", "Tor profile saved.")
+                    store.selectProfile(id)
+                    message = if(store.selectedProfileId.value==id) L(isFa,"تور انتخاب شد.","Tor selected.") else L(isFa,"ذخیره نشد.","Save failed.")
                 }
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(L(isFa, "ساخت پروفایل Tor", "Create a Tor profile")) }
-        profiles.filter { it.kind == ProfileKind.TOR }.forEach { Text(it.label, style = MaterialTheme.typography.titleSmall) }
+        profiles.filter { it.kind == ProfileKind.TOR }.forEach { node -> OutlinedButton(onClick={store.selectProfile(node.id)}) { Text(node.label) } }
     }
-    NLCard(title = "Aether") {
+    if(section=="aether") NLCard(title = "Aether") {
         Spacer(modifier = Modifier.height(NL.space8))
         Text(L(isFa, "پروتکل", "Protocol"), style = MaterialTheme.typography.titleSmall)
         ChoiceChips(
@@ -716,7 +736,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                     store.addProfile(
                         ProfileConfig(
                             id = profileId,
-                            name = "Aether ${options.protocol}",
+                            name = nextConfigName(profiles,isFa),
                             group = "Aether",
                             kind = ProfileKind.AETHER,
                             preferredEngine = EngineType.AETHER,
@@ -729,7 +749,8 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                         )
                     )
                     message = if (store.profiles.value.any { it.id == profileId && it.aether == options }) {
-                        L(isFa, "پروفایل Aether با تنظیم‌هایش ذخیره شد.", "Aether profile and its options saved.")
+                        store.selectProfile(profileId)
+                        L(isFa,"پروفایل Aether انتخاب شد.","Aether profile selected.")
                     } else {
                         L(isFa, "ذخیره انجام نشد؛ دوباره امتحان کنید.", "The profile was not stored; try again.")
                     }
@@ -747,7 +768,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
             val detail = profile.aether?.let {
                 " · ${it.ipVersion}" + if (it.manualEndpoint.isEmpty()) " · ${it.scanMode}" else " · manual"
             }.orEmpty()
-            Text(profile.label + detail, style = MaterialTheme.typography.titleSmall)
+            OutlinedButton(onClick={store.selectProfile(profile.id)}) { Text(profile.label+" · "+nodeDescriptor(profile,isFa)+detail) }
         }
     }
     if (message != null) Text(message!!, style = MaterialTheme.typography.bodyMedium)
@@ -762,7 +783,7 @@ internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
         Triple("MASQUE · usque", "libusque.so", "5.0.0"),
         Triple("Tor", "libtor.so", "0.4.9.17"),
         Triple("Aether", "libaether.so", "e8f06f2"),
-        Triple("PattNG", "libpatt.so", "P83"),
+        Triple("Aether", "libpatt.so", "P83"),
         Triple("Concord", "libconcord.so", "62ba5f98"),
         Triple("Lyrebird","liblyrebird.so","P83"),
         Triple("Psiphon CLI","libpsiphon-tunnel-core.so","P83"),
@@ -839,14 +860,13 @@ internal fun AboutSettings(settings: AppSettings) {
             "Chocolate4U/Iran-sing-box-rules · GPL-3.0",
             "IP Geolocation by DB-IP (https://db-ip.com) · DB-IP Lite · CC BY 4.0",
             "2dust/v2rayNG · GPL-3.0",
-            "patterniha/PattNG · GPL-3.0",
             "concord-net/Concord · GPL-3.0+",
             "concord-net/FlClash 0.9.6 · WhiteDNS/WhiteVPN",
             "SnakeYAML Engine · Apache-2.0",
             "CluvexStudio/ZedSecure · AGPL-3.0",
+            "shirokhorshid/shirokhorshid-android · GPL-3.0",
             "kos19191/warp-scout-src · MIT",
             "joycecurcirt539-dot/Mirrly-TG-Proxy",
-            "https://github.com/DrAlanK/Alan-RIP-Dpi-Android",
             "QW-AI-Code/Aether · AGPL-3.0-or-later",
             "guardianproject/tor-android + tor · BSD-3-Clause",
             "xjasonlyu/tun2socks · MIT",

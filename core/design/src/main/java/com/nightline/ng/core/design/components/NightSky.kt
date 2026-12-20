@@ -71,7 +71,7 @@ fun NightSky(
     }
     val reveal = animateFloatAsState(if (active) 1f else 0f,
         tween(if (reducedMotion) 0 else 850), label = "horizon")
-    val height by animateDpAsState(if (active) 204.dp else 266.dp,
+    val height by animateDpAsState(if (busy) 186.dp else if (active) 198.dp else 232.dp,
         tween(if (reducedMotion) 0 else 400), label = "skyHeight")
     val stars = remember {
         val rng = kotlin.random.Random(17)

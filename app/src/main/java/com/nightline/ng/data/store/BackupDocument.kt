@@ -197,6 +197,8 @@ object BackupCodec {
         perAppPackages = s.perAppPackages.take(MAX_TEXT_CHARS),
         socksPort = s.socksPort.coerceIn(1024, 65534),
         logLevel = s.logLevel.trim().lowercase().take(20).ifBlank { "warning" },
+        probeWorkers=s.probeWorkers.coerceIn(1,4),
+        probeSeconds=s.probeSeconds.coerceIn(4,25),
         realDelayUrl = s.realDelayUrl.trim().take(500),
         masqueTransport = if (s.masqueTransport.trim().uppercase() == "H2") "H2" else "H3",
         masqueSni = s.masqueSni.trim().take(255),

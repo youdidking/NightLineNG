@@ -202,7 +202,7 @@ class ProcessEngineAdapter(
             LogBus.log(type.displayName, msg, "ERROR")
             return@withContext Result.failure(IllegalStateException(msg))
         }
-        if (chainSocksPort != null && type in setOf(EngineType.TOR, EngineType.AETHER,EngineType.PATT,EngineType.CONCORD)) {
+        if (chainSocksPort != null && type in setOf(EngineType.TOR, EngineType.AETHER,EngineType.CONCORD)) {
             _state.value = ConnectionState.ERROR
             val msg = "${type.displayName} has no verified upstream-proxy contract here, so it cannot be the main profile of a chain; it can be the hop."
             LogBus.log(type.displayName, msg, "ERROR")
@@ -237,6 +237,10 @@ class ProcessEngineAdapter(
             when (type) {
                 EngineType.PATT -> {
                     pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort)
+                    if(chainSocksPort!=null) {
+                        require(profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/"))
+                        pattCommand=pattCommand+listOf("--upstream","socks5://127.0.0.1:$chainSocksPort")
+                    }
                     coreReady=!profile.rawConfig.startsWith("patt://psiphon/")
                     ""
                 }
@@ -322,7 +326,7 @@ class ProcessEngineAdapter(
                 if (low) pb.environment()["GOMEMLIMIT"] = "96MiB"
             }
 
-            if(type==EngineType.PATT) PattRuntime.environment(context,pb)
+            if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig)
             if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
             if(type==EngineType.MASQUE) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             val proc = pb.start()
@@ -334,6 +338,7 @@ class ProcessEngineAdapter(
                         lines.forEach { line ->
                             if(type==EngineType.PATT && line.contains("psiphon is ready",true)) coreReady=true
                             if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
+                            if(type==EngineType.TOR && instanceTag=="main" && activeProcess===proc) com.nightline.ng.engines.api.LinkProgress.bootstrap(line)
                             if (type == EngineType.TOR && line.contains("Bootstrapped 100%")) coreReady = true
                             if (type == EngineType.AETHER && line.contains("socks5 server listening")) coreReady = true
                             // LogBus redacts credentials before anything is stored.

@@ -71,8 +71,8 @@ internal suspend fun runAutoSelect(
             profiles = chunk,
             options = options,
             firstPort = base,
-            concurrency = 3,
-            probe = { _, port -> NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl) },
+            concurrency = store.settings.value.probeWorkers.coerceIn(1,4),
+            probe = { _, port -> NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl,options.probeMs) },
             onResult = { _, _ ->
                 onProgress(done.incrementAndGet(), candidates.size)
             }
