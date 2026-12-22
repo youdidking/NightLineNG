@@ -1,9 +1,8 @@
 package com.nightline.ng.ui.screens
 
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -23,25 +21,61 @@ import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.*
 import com.nightline.ng.engines.manager.ExtraRoute
 import com.nightline.ng.engines.manager.FirefoxCore
-import java.io.ByteArrayInputStream
 import java.util.UUID
 import kotlinx.coroutines.*
 
 @Composable
-internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean) {
+internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:String?=null,done:()->Unit={}) {
     val saved by store.profiles.collectAsState()
     val selected by store.selectedProfileId.collectAsState()
     val vectors=VectorCatalog.VECTOR_REGISTRY
     var choice by remember(fox) { mutableStateOf(if(fox) "auto" else vectors.first().vectorId) }
-    var mode by remember(fox) { mutableStateOf(if(fox) "h2" else "fixed") }
+    var mode by remember(fox) { mutableStateOf("auto") }
     var param by remember(fox) { mutableStateOf(if(fox) "auto" else "400") }
     var mask by remember(fox) { mutableStateOf("off") }
     var jitter by remember(fox) { mutableStateOf("20") }
     var tls by remember(fox) { mutableStateOf("normal") }
+    val target=saved.find { it.id==(targetId ?: selected) }
+    LaunchedEffect(target?.id,fox) {
+        val existing=if(fox) target?.rawConfig else target?.dpiRoute
+        val r=existing?.let { ExtraRoute.parse(it) } ?: return@LaunchedEffect
+        if(r.kind!=(if(fox) "firefox" else "vec")) return@LaunchedEffect
+        if(r.choice in ExtraRoute.masks) mask=r.choice else {
+            mask="off"
+            choice=r.choice
+            mode=r.mode
+            param=if(fox) r.param else r.param.substringBefore('_')
+            jitter=r.param.split('_').getOrNull(1) ?: "20"
+            tls=r.param.split('_').getOrNull(2) ?: "normal"
+        }
+    }
     var pick by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
+    val ctx=LocalContext.current.applicationContext
     var accounts by remember { mutableStateOf(false) }
-    var status by remember(choice,mode,param,mask,jitter,tls) { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+    var rows by remember { mutableStateOf(emptyList<FirefoxCore.Account>()) }
+    var remove by remember { mutableStateOf<FirefoxCore.Account?>(null) }
+    var countries by remember { mutableStateOf(emptyList<String>()) }
+    var loading by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf(false) }
+    val scope=rememberCoroutineScope()
+    if(fox) {
+        LaunchedEffect(reload) {
+            loading=true
+            problem=false
+            countries=emptyList()
+            try {
+                rows=FirefoxCore.list(ctx)
+                if(rows.any { it.ready }) countries=FirefoxCore.countries(ctx)
+            } catch(c:CancellationException) { throw c } catch(e:Exception) { problem=true }
+            finally { loading=false }
+        }
+        LaunchedEffect(Unit) {
+            try { awaitCancellation() } finally { withContext(NonCancellable) { FirefoxCore.releasePage() } }
+        }
+    }
+    var status by remember(choice,mode,param,mask,jitter,tls,if(fox) null else target?.id) { mutableStateOf("") }
     val uri=LocalUriHandler.current
     val route=when {
         fox -> ExtraRoute("firefox",choice,mode,param)
@@ -50,22 +84,39 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean) {
     }
     NLCard {
         if(fox) {
-            Text(L(fa,"برای اتصال، با حساب Mozilla وارد شوید. وضعیت سهمیه و موقعیت‌های در دسترس را در پنل حساب ببینید.",
-                "Sign in with a Mozilla account. Check your allowance and available locations in the account panel."))
-            OutlinedButton(onClick={accounts=true}) { Text(L(fa,"ورود و مدیریت حساب‌ها","Sign in and manage accounts")) }
+            if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            rows.forEach { row ->
+                val title=(if(row.active) "✓ " else "")+row.email+
+                    (if(!row.ready) L(fa," · ورود مجدد"," · Sign in again") else if(row.remaining>=0) " · "+(row.remaining/1048576)+" MB" else "")
+                TextButton(enabled=!loading && row.ready && !row.active,onClick={
+                    loading=true
+                    scope.launch {
+                        try { rows=FirefoxCore.activate(ctx,row.id);reload++ }
+                        catch(c:CancellationException) { throw c } catch(e:Exception) { problem=true }
+                        finally { loading=false }
+                    }
+                }) { Text(title) }
+                TextButton(enabled=!loading,onClick={remove=row}) { Text(L(fa,"حذف از دستگاه","Remove from device")) }
+            }
+            if(problem) Text(L(fa,"دریافت اطلاعات کامل نشد. شبکه را بررسی کنید.","Could not fetch all details. Check the network."))
+            Row {
+                OutlinedButton(onClick={accounts=true},enabled=!loading) { Text(L(fa,"ورود با Mozilla","Mozilla sign-in")) }
+                TextButton(onClick={reload++},enabled=!loading) { Text(L(fa,"تازه‌سازی","Refresh")) }
+            }
             Text(L(fa,"موقعیت","Location"))
             ChoiceChips(listOf("auto" to L(fa,"پیشنهادی","Recommended"),"fastest" to L(fa,"سریع‌ترین","Fastest")),choice) { choice=it }
-            CountryMenu(fa,choice.takeIf { it.length==2 }.orEmpty()) { choice=it.ifEmpty { "auto" } }
+            if(choice.length==2 && choice !in countries) Text(L(fa,"کشور ذخیره‌شده","Saved region")+" · "+choice)
+            if(countries.isNotEmpty()) CountryMenu(fa,choice.takeIf { it.length==2 }.orEmpty(),countries) { choice=it.ifEmpty { "auto" } }
             Text(L(fa,"پروتکل انتقال","Transport"))
-            ChoiceChips(listOf("h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1"),mode) { mode=it }
+            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1"),mode) { mode=it }
             Text(L(fa,"نسخهٔ IP سرور","Upstream IP version"))
             ChoiceChips(listOf("auto" to "Auto","dual" to "Dual","ipv4" to "IPv4","ipv6" to "IPv6",
                 "ipv6_first" to L(fa,"اول IPv6","Prefer IPv6")),param) { param=it }
             Text(L(fa,"برای استفاده از مسیر ورودی، پس از ذخیره از منوی نود «زنجیره» را بزنید.",
                 "To add an entry proxy, save first and choose Chain in the node menu."))
         } else {
-            Text(L(fa,"این روش ترافیک TCP را مستقیماً از اینترنت شما عبور می‌دهد و به‌تنهایی IP شما را مخفی نمی‌کند.",
-                "This method uses your own TCP connection. By itself it does not hide your IP."))
+            Text(target?.label ?: L(fa,"ابتدا یک نود TCP انتخاب کنید","Select a TCP node first"))
+            if(target?.supportsDpi!=true) Text(L(fa,"برای نودهای TCP بدون زنجیره در دسترس است.","Requires an unchained TCP node."))
             Text(L(fa,"روش پردازش TCP","TCP handling"))
             ChoiceChips(listOf("off" to "VEC / OOB","FM-TLS" to "FinalMask TLS","FM-STRICT" to "FinalMask Strict",
                 "FM-TCP" to "FinalMask TCP"),mask) { mask=it }
@@ -82,17 +133,29 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean) {
             }
             TextButton(onClick={credits=true}) { Text(L(fa,"سازنده و مجوز VEC","VEC credits and licence")) }
         }
+        if(!fox) {
+            fun applyToNode(value:String?) {
+                if(target==null) return
+                val ok=store.updateProfile(target.copy(dpiRoute=value,lastPingMs=null,lastTestType=null,lastTestedMillis=null))
+                status=if(ok) L(fa,"ذخیره شد، در اتصال بعدی اعمال می‌شود.","Saved for the next connection.") else L(fa,"خطا در ذخیره","Save failed")
+                if(ok) done()
+            }
+            Button(enabled=target?.supportsDpi==true && saved.none { it.chainProfileId==target?.id && target!=null },
+                onClick={applyToNode(route.uri)}) { Text(L(fa,"اعمال روی نود","Apply to node")) }
+            if(target?.dpiRoute!=null) TextButton(onClick={applyToNode(null)}) { Text(L(fa,"غیرفعال کردن","Disable")) }
+        } else {
         Button(onClick={
             val id=saved.find { it.rawConfig==route.uri }?.id ?: UUID.randomUUID().toString()
-            if(saved.none { it.id==id }) store.addProfile(ProfileConfig(id,nextConfigName(saved,fa),"Built-in",
+            if(saved.none { it.id==id }) store.addProfile(ProfileConfig(id,"Firefox VPN · "+choice.uppercase(),"Built-in",
                 preferredEngine=route.engine,rawConfig=route.uri))
             store.selectProfile(id)
             status=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد","Save failed")
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
+        }
         if(status.isNotEmpty()) Text(status)
     }
-    saved.filter { it.preferredEngine==route.engine }.forEach { p ->
+    if(fox) saved.filter { it.preferredEngine==route.engine }.forEach { p ->
         TextButton(onClick={
             ExtraRoute.parse(p.rawConfig)?.let {
                 mask=it.choice.takeIf { key -> key in ExtraRoute.masks } ?: "off"
@@ -127,51 +190,110 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean) {
             TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("DrAlanK (Alan-RIP-Dpi)") }
             TextButton(onClick={runCatching { uri.openUri("https://github.com/youdidking/NightLineNG") }}) { Text("NightLineNG · Source") }
         }},confirmButton={TextButton(onClick={credits=false}) { Text(L(fa,"بستن","Close")) }})
-    if(accounts) FirefoxAccounts(fa) { accounts=false }
+    remove?.let { row ->
+        AlertDialog(onDismissRequest={remove=null},title={Text(L(fa,"حذف حساب از دستگاه؟","Remove account from device?"))},
+            text={Text(row.email)},dismissButton={TextButton(onClick={remove=null}) { Text(L(fa,"لغو","Cancel")) }},
+            confirmButton={TextButton(onClick={
+                remove=null
+                loading=true
+                scope.launch {
+                    try { rows=FirefoxCore.remove(ctx,row.id);reload++ }
+                    catch(c:CancellationException) { throw c } catch(e:Exception) { problem=true }
+                    finally { loading=false }
+                }
+            }) { Text(L(fa,"حذف","Remove")) }})
+    }
+    if(accounts) FirefoxAccounts(fa) { accounts=false;reload++ }
 }
 
 @Composable
 private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
     val ctx=LocalContext.current.applicationContext
-    var page by remember { mutableStateOf<String?>(null) }
+    val scope=rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("") }
+    var session by remember { mutableStateOf("") }
+    var step by remember { mutableStateOf("") }
+    var captcha by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        try { page=FirefoxCore.accountPage(ctx) }
-        catch(e:CancellationException) { throw e } catch(e:Exception) { failed=true }
-        finally { try { awaitCancellation() } finally { withContext(NonCancellable) { FirefoxCore.releasePage() } } }
-    }
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding()) {
-                TextButton(onClick=close) { Text(L(fa,"بازگشت به تنظیمات","Back to settings")) }
-                val url=page
-                if(failed) Text(L(fa,"پنل محلی باز نشد. وضعیت هسته را بررسی کنید.","Local panel unavailable. Check core status."))
-                else if(url==null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else AndroidView(modifier=Modifier.fillMaxWidth().weight(1f),factory={ context ->
-                    val port=android.net.Uri.parse(url).port
-                    WebView(context).apply {
-                        settings.allowFileAccess=false
-                        settings.allowContentAccess=false
-                        settings.javaScriptEnabled=true
-                        settings.cacheMode=android.webkit.WebSettings.LOAD_NO_CACHE
-                        settings.setSupportMultipleWindows(false)
-                        webViewClient=object:WebViewClient() {
-                            private fun allowed(r:WebResourceRequest):Boolean {
-                                val u=r.url
-                                if(u.scheme!="http" || u.host!="127.0.0.1" || u.port!=port || u.userInfo!=null || !FirefoxCore.alive()) return false
-                                val path=u.path ?: return false
-                                if(r.isForMainFrame) return r.method=="GET" && path.startsWith("/app/")
-                                if(r.method=="GET") return path.startsWith("/app/") || path.startsWith("/api/") || path.startsWith("/flags/")
-                                return path=="/api/signin" || path.startsWith("/api/signin/") || path.startsWith("/api/accounts/") || path=="/api/locations/ping"
-                            }
-                            override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=!allowed(request)
-                            override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):WebResourceResponse? =
-                                if(allowed(request)) null else WebResourceResponse("text/plain","UTF-8",403,"Blocked",emptyMap(),ByteArrayInputStream(byteArrayOf()))
-                        }
-                        loadUrl(url)
+    fun submit() {
+        if(busy) return
+        busy=true
+        failed=false
+        scope.launch {
+            try {
+                var result=if(session.isEmpty()) FirefoxCore.login(ctx,email.trim(),password)
+                    else FirefoxCore.step(ctx,session,if(step=="need_email_link") "continue" else answer.trim())
+                password=""
+                answer=""
+                session=result.getString("id")
+                withTimeout(90000) {
+                    while(result.optString("step")=="working") {
+                        delay(650)
+                        result=FirefoxCore.step(ctx,session)
                     }
-                },onReset=null,onRelease={it.stopLoading();it.clearHistory();it.destroy()},update={})
-            }
+                }
+                step=result.getString("step")
+                captcha=result.optString("captcha")
+                failed=result.optString("error_code").isNotBlank()
+                when(step) {
+                    "done" -> { session="";close() }
+                    "need_email_link","need_captcha","need_email_code","need_totp","need_unblock_code" -> Unit
+                    else -> { failed=true;session="";step="" }
+                }
+            } catch(t:TimeoutCancellationException) {
+                failed=true
+                runCatching { if(session.isNotEmpty()) FirefoxCore.cancel(ctx,session) }
+                session="";step=""
+            } catch(c:CancellationException) { throw c } catch(e:Exception) {
+                failed=true
+                if(step.isEmpty()) session=""
+            } finally { password="";busy=false }
         }
     }
+    LaunchedEffect(Unit) {
+        try { awaitCancellation() } finally {
+            if(session.isNotEmpty()) withContext(NonCancellable) { runCatching { FirefoxCore.cancel(ctx,session) } }
+        }
+    }
+    AlertDialog(onDismissRequest=close,properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+        title={Text("Firefox VPN")},text={
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if(session.isEmpty()) {
+                    Text(L(fa,"هستهٔ محلی ورود به Mozilla را انجام می‌دهد و اطلاعات حساب را روی دستگاه نگه می‌دارد.",
+                        "The local core signs in to Mozilla and stores account data on this device."))
+                    OutlinedTextField(email,{email=it},singleLine=true,enabled=!busy,label={Text(L(fa,"ایمیل","Email"))})
+                    OutlinedTextField(password,{password=it},singleLine=true,enabled=!busy,
+                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Password),
+                        visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label={Text(L(fa,"رمز عبور","Password"))})
+                } else if(step=="need_email_link") Text(L(fa,"پیوند ایمیل را تأیید کنید و ادامه دهید.","Confirm the link in your email, then continue."))
+                else if(step.isNotEmpty()) {
+                    if(step=="need_captcha") {
+                        val bmp=remember(captcha) {
+                            runCatching {
+                                require(captcha.startsWith("data:image/") && captcha.length<1000000)
+                                val bytes=android.util.Base64.decode(captcha.substringAfter(','),0)
+                                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                        if(bmp!=null) androidx.compose.foundation.Image(bmp,"CAPTCHA",Modifier.fillMaxWidth().heightIn(max=130.dp))
+                    }
+                    val prompt=when(step) {
+                        "need_totp" -> L(fa,"کد برنامهٔ تأیید","Authenticator code")
+                        "need_captcha" -> L(fa,"متن تصویر","Image text")
+                        "need_unblock_code" -> L(fa,"کد رفع محدودیت","Unblock code")
+                        else -> L(fa,"کد ایمیل","Email code")
+                    }
+                    OutlinedTextField(answer,{answer=it},singleLine=true,enabled=!busy,label={Text(prompt)})
+                }
+                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(failed) Text(L(fa,"ورود تأیید نشد. اطلاعات و شبکه را بررسی کنید.","Sign-in not confirmed. Check details and network."))
+            }
+        },confirmButton={
+            TextButton(enabled=!busy && (if(session.isEmpty()) email.isNotBlank() && password.isNotEmpty() else step=="need_email_link" || answer.isNotBlank()),
+                onClick={submit()}) { Text(L(fa,"ادامه","Continue")) }
+        },dismissButton={ TextButton(onClick=close) { Text(L(fa,"لغو","Cancel")) } })
 }

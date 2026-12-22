@@ -26,7 +26,7 @@ enum class EngineType(
     AETHER("Aether", "libaether.so"),
     FIREFOX("Firefox VPN","libfox.so"),
     VEC("VEC","libalan-oob.so"),
-    PUBLIC("Bridge", "libfree.so"),
+    PUBLIC("Public VPN", "libfree.so"),
     PATT("Aether", "libpatt.so"),
     CONCORD("Concord","libconcord.so"),
     PSIPHON("Psiphon", "libgojni.so")
@@ -252,7 +252,8 @@ data class AetherConfig(
     val validateSeconds: Int = 0,
     /** Seconds; 0 omits --reconnect-secs. */
     val reconnectSeconds: Int = 0,
-    val noProfileRetry: Boolean = false
+    val noProfileRetry: Boolean = false,
+    val turboFirst:Boolean = true
 )
 
 /**
@@ -364,8 +365,16 @@ data class ProfileConfig(
     // null honors the imported default, "" requests automatic selection.
     val psiphonRegion: String? = null,
     val lastTestType:String?=null,
-    val routeOptions:RouteOptions?=null
-)
+    val routeOptions:RouteOptions?=null,
+    val dpiRoute:String?=null,
+    val psiphonMode:String="auto"
+) {
+    val supportsDpi get() = chainProfileId==null && wireGuard==null && amneziaWg==null &&
+        (preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.FIREFOX,EngineType.PSIPHON) ||
+            PublicRoute.parse(rawConfig)?.tcpOnly==true || rawConfig.startsWith("patt://psiphon/")) &&
+        rawConfig!="nightline:dns" && (preferredEngine==EngineType.PSIPHON || !rawConfig.trimStart().startsWith("{")) &&
+        rawConfig.substringBefore(":").lowercase() !in setOf("hysteria","hy2","hysteria2","tuic","wireguard","wg")
+}
 
 interface VpnEngine {
     val type: EngineType

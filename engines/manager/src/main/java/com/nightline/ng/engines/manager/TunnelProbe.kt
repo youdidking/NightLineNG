@@ -16,7 +16,7 @@ object TunnelProbe {
         if (hostBytes.isEmpty() || hostBytes.size > 255) return -1
         val deadline = System.nanoTime() + timeoutMs.coerceIn(500L, 30000L) * 1_000_000L
         fun remainingMs(): Int = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
-        val start = System.nanoTime()
+        // Time the request only after the SOCKS and optional TLS handshakes.
         Socket().use { plain ->
             plain.tcpNoDelay = true
             plain.connect(InetSocketAddress("127.0.0.1", socksPort), remainingMs().coerceAtLeast(1))
@@ -61,6 +61,7 @@ object TunnelProbe {
             val hostHeader = (if (host.contains(':')) "[$host]" else host)+
                 (if(port==(if(https) 443 else 80)) "" else ":$port")
             socket.soTimeout = remainingMs().coerceAtLeast(1)
+            val start=System.nanoTime()
             socket.getOutputStream().apply {
                 write(("GET $path HTTP/1.1\r\nHost: $hostHeader\r\n" +
                     "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
@@ -69,15 +70,19 @@ object TunnelProbe {
             }
             val line = StringBuilder()
             val stream = socket.getInputStream()
+            var firstByte=0L
             while (line.length < 256) {
                 if (remainingMs() <= 0) return -1
                 socket.soTimeout=remainingMs().coerceAtLeast(1)
                 val b = stream.read()
-                if (b < 0 || b == '\n'.code) break
+                if(firstByte==0L) firstByte=System.nanoTime()
+                if (b < 0) return -1
+                if (b == '\n'.code) break
                 if (b != '\r'.code) line.append(b.toChar())
             }
+            if(line.length>=256 || !line.startsWith("HTTP/1.")) return -1
             val code = line.toString().split(' ').getOrNull(1)?.toIntOrNull()
-            if (code == 204) ((System.nanoTime()-start)/1_000_000L).toInt().coerceAtLeast(1) else -1
+            if (code == 204) ((firstByte-start)/1_000_000L).toInt().coerceAtLeast(1) else -1
         }
     }.getOrDefault(-1)
 

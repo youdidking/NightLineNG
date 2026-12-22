@@ -14,7 +14,7 @@ android {
         if (providers.gradleProperty("nightlinePreview").isPresent) applicationIdSuffix = ".preview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
+        versionCode = 8
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -55,7 +55,16 @@ android {
                 "proguard-rules.pro"
             )
         }
-        debug { isMinifyEnabled = false }
+        debug {
+            // CI artifacts without an owner signing key still use the debug key.
+            val compact=project.providers.gradleProperty("compactArtifact").isPresent
+            isMinifyEnabled=compact
+            isShrinkResources=compact
+            if(compact) {
+                isDebuggable=false
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"proguard-rules.pro")
+            }
+        }
     }
 
     compileOptions {

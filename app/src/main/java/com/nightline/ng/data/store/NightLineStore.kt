@@ -107,6 +107,10 @@ class NightLineStore(context: Context) {
         )
     }
 
+    fun setPins(ids:Set<String>,value:Boolean)=synchronized(lock) {
+        applyProfiles(_profiles.value.map { if(it.id in ids) it.copy(pinned=value) else it })
+    }
+
     fun setPinned(id: String, pinned: Boolean): Boolean = synchronized(lock) {
         if (_profiles.value.none { it.id == id }) return@synchronized false
         applyProfiles(_profiles.value.map { if (it.id == id) it.copy(pinned = pinned) else it })
@@ -125,6 +129,7 @@ class NightLineStore(context: Context) {
     private fun chainErrorIn(all: List<ProfileConfig>, profileId: String): String? {
         val profile = all.find { it.id == profileId } ?: return "Profile not found."
         val chainId = profile.chainProfileId ?: return null
+        if(profile.dpiRoute!=null) return "Disable TCP processing before adding a chain."
         if (profile.rawConfig.startsWith("masque://",true) || profile.rawConfig.startsWith("nlx://") || profile.rawConfig.startsWith("nlo://"))
             return "Use the group editor for this profile."
         if (chainId == profile.id) return "A profile cannot be its own chain hop."
@@ -150,7 +155,7 @@ class NightLineStore(context: Context) {
         if (hop.rawConfig.trim().startsWith("{") && hop.preferredEngine != EngineType.MASQUE && hop.wireGuard == null) {
             return "The chain hop cannot be a raw JSON config: its local SOCKS port is not ours to set."
         }
-        if (hop.chainProfileId != null) return "Only one chain hop is supported."
+        if (hop.chainProfileId != null || hop.dpiRoute!=null) return "Only one chain hop is supported."
         var next: ProfileConfig? = hop
         val seen = mutableSetOf(profile.id)
         while (next != null) {
@@ -213,7 +218,9 @@ class NightLineStore(context: Context) {
             val now = System.currentTimeMillis()
             val next = _profiles.value.map { item ->
                 val ms = results[item.id] ?: return@map item
-                if (before[item.id]?.rawConfig != item.rawConfig || before[item.id]?.chainProfileId != item.chainProfileId)
+                if (before[item.id]?.rawConfig != item.rawConfig || before[item.id]?.chainProfileId != item.chainProfileId ||
+                    before[item.id]?.dpiRoute != item.dpiRoute || before[item.id]?.psiphonMode != item.psiphonMode ||
+                    before[item.id]?.routeOptions != item.routeOptions || before[item.id]?.psiphonRegion != item.psiphonRegion)
                     return@map item
                 item.copy(lastTestType=method,lastPingMs = if (ms > 0) ms else -1, lastTestedMillis = now,
                     successCount = item.successCount + if (ms > 0) 1 else 0,
@@ -355,7 +362,7 @@ class NightLineStore(context: Context) {
                                 id = old.id, lastTestType=old.lastTestType, lastPingMs = old.lastPingMs, countryCode = old.countryCode,
                                 successCount = old.successCount, failureCount = old.failureCount,
                                 lastTestedMillis = old.lastTestedMillis, pinned = old.pinned,
-                                chainProfileId = old.chainProfileId
+                                chainProfileId = old.chainProfileId, dpiRoute=old.dpiRoute.takeIf { node.supportsDpi }, psiphonMode=old.psiphonMode
                             )
                         } ?: node
                     }

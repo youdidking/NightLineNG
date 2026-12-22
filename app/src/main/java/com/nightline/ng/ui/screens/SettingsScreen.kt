@@ -219,7 +219,7 @@ private fun SettingsIndex(
             SettingsPage.WIREGUARD to "INI · AmneziaWG",
             SettingsPage.FIREFOX to L(isFa,"حساب‌ها و موقعیت‌ها","Accounts and locations"),
             SettingsPage.VEC to L(isFa,"روش‌های اتصال TCP","TCP connection methods"),
-            SettingsPage.PUBLIC to "Opera · VeePN · VPN Gate",
+            SettingsPage.PUBLIC to "Riseup · Opera · VeePN · VPN Gate",
             SettingsPage.GROUPS to null,
             SettingsPage.SYSTEM_VPN to null
         ),
@@ -265,8 +265,10 @@ private fun SettingsIndex(
         NLCard {
             rows.forEachIndexed { index, (target, value) ->
                 if (index > 0) HorizontalDivider()
-                NavRow(title(target), value, leading = if (target == SettingsPage.PSIPHON) {
-                    { PsiphonIcon(Modifier.padding(end = NL.space12).size(32.dp)) }
+                NavRow(title(target), value, leading = if (target in setOf(SettingsPage.PSIPHON,SettingsPage.FIREFOX,SettingsPage.VEC,SettingsPage.PUBLIC,
+                    SettingsPage.WIREGUARD,SettingsPage.TOR_AETHER,SettingsPage.AETHER,SettingsPage.MASQUE,
+                    SettingsPage.GROUPS,SettingsPage.ROUTING,SettingsPage.AUTOMATION,SettingsPage.SYSTEM_VPN)) {
+                    { RouteGlyph(target,Modifier.padding(end = NL.space12).size(26.dp)) }
                 } else null) { open(target) }
             }
         }

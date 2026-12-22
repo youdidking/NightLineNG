@@ -240,6 +240,10 @@ class ProcessEngineAdapter(
                     val network=requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig))
                     val folder=File(context.noBackupFilesDir,"public-${network.provider}").apply { mkdirs() }
                     pattCommand=listOf(bin.absolutePath)+network.args(socksPort,folder.absolutePath,chainSocksPort)
+                    if(network.provider=="riseup" && chainSocksPort==null) {
+                        val transport=File(bin.parentFile,"liblyrebird.so")
+                        if(transport.canExecute()) pattCommand=pattCommand+listOf("--lyrebird",transport.absolutePath)
+                    }
                     ""
                 }
                 EngineType.PATT -> {
@@ -348,16 +352,30 @@ class ProcessEngineAdapter(
                     proc.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line ->
                             if(type==EngineType.PUBLIC) {
-                                if(activeProcess===proc && line.contains("\"type\":\"ready\"")) coreReady=true
+                                if(activeProcess===proc) {
+                                    val event=runCatching { org.json.JSONObject(line) }.getOrNull()
+                                    when(event?.optString("type")) {
+                                        "ready" -> coreReady=true
+                                        "error" -> {
+                                            val reason=when {
+                                                event?.optBoolean("signIn")==true -> "Guest session unavailable. Check network or try an entry proxy."
+                                                event?.optString("text")?.contains("timeout",true)==true -> "Provider timeout. Try Auto region."
+                                                else -> "Public route unavailable. Try Auto region or another provider."
+                                            }
+                                            LogBus.log(type.displayName,reason,"ERROR")
+                                        }
+                                        else -> Unit
+                                    }
+                                }
                                 return@forEach
                             }
                             if(type==EngineType.PATT && line.contains("psiphon is ready",true)) coreReady=true
                             if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
                             if(type==EngineType.TOR && instanceTag=="main" && activeProcess===proc) com.nightline.ng.engines.api.LinkProgress.bootstrap(line)
                             if (type == EngineType.TOR && line.contains("Bootstrapped 100%")) coreReady = true
-                            if (type == EngineType.AETHER && line.contains("socks5 server listening")) coreReady = true
+                            if (activeProcess===proc && type == EngineType.AETHER && line.contains("socks5 server listening",true)) coreReady = true
                             // LogBus redacts credentials before anything is stored.
-                            if (line.isNotBlank()) LogBus.log(type.displayName, line)
+                            if (line.isNotBlank() && !line.contains(" window: ") && !line.contains(" accepted ")) LogBus.log(type.displayName, line)
                         }
                     }
                 }
@@ -365,7 +383,7 @@ class ProcessEngineAdapter(
                 // in the persistent log now, not only in a watchdog line up
                 // to two seconds later -- and a core that died during start
                 // is explained by its own last lines above this one.
-                if (!isAlive(proc)) {
+                if (activeProcess===proc && !isAlive(proc)) {
                     LogBus.log(
                         type.displayName,
                         "Process exited with code ${runCatching { proc.exitValue() }.getOrNull()}.",
@@ -558,15 +576,16 @@ class ProcessEngineAdapter(
                 _state.value = ConnectionState.ERROR
                 return@withContext false
             }
-            val reachable = (type!=EngineType.PUBLIC || coreReady) && localSocksReady(socksPort)
+            val needsSignal=type==EngineType.AETHER || type==EngineType.PUBLIC || type==EngineType.TOR || type==EngineType.PATT
+            val reachable = (!needsSignal || coreReady) && localSocksReady(socksPort)
 
-            if (reachable && (coreReady || (type != EngineType.TOR && type != EngineType.AETHER && type != EngineType.PATT))) {
+            if (reachable) {
                 _state.value = ConnectionState.CONNECTED
                 LogBus.log(type.displayName, "Verified local SOCKS5 listener on 127.0.0.1:$socksPort")
                 return@withContext true
             }
             delay(pause)
-            pause=(pause*2).coerceAtMost(400L)
+            pause=(pause*2).coerceAtMost(if(needsSignal && !coreReady) 240L else 120L)
         }
         LogBus.log(type.displayName, "Timed out waiting for 127.0.0.1:$socksPort", "ERROR")
         _state.value = ConnectionState.ERROR

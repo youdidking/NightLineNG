@@ -91,7 +91,7 @@ internal suspend fun runAutoSelect(
 
     // A profile deleted while the sweep ran cannot be selected.
     val stillThere = candidates.filter { candidate ->
-        store.profiles.value.any { it.id == candidate.id && it.rawConfig==candidate.rawConfig && it.chainProfileId==null }
+        store.profiles.value.any { it.id == candidate.id && it.rawConfig==candidate.rawConfig && it.dpiRoute==candidate.dpiRoute && it.chainProfileId==null }
     }
     val winner = AutoSelectPolicy.winner(stillThere, results)
         ?: return AutoSelectOutcome(

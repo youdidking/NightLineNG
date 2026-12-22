@@ -196,7 +196,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             }
             val old=store.profiles.value.firstOrNull { it.rawConfig==raw && it.routeOptions==extraOptions }
             val id=old?.id ?: UUID.randomUUID().toString()
-            if(old==null) store.addProfile(ProfileConfig(id,nextConfigName(saved,fa),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
+            if(old==null) store.addProfile(ProfileConfig(id,mode.uppercase()+" · "+region.ifBlank { "Auto" }+" · "+(if(mode=="tor") bridges else transport).uppercase(),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")

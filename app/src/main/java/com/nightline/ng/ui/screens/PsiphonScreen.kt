@@ -126,6 +126,10 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
             }
             Spacer(Modifier.height(NL.space12))
             Text(L(fa, "مسیر تا سایفون", "First hop to Psiphon"), style = MaterialTheme.typography.titleSmall)
+            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"direct" to L(fa,"مستقیم","Direct"),
+                "cdn" to "CDN","conduit" to "Conduit"),profile.psiphonMode) { choice ->
+                store.updateProfile(profile.copy(psiphonMode=choice,lastPingMs=null,lastTestType=null,lastTestedMillis=null))
+            }
             val extra = profiles.filter { it.id == profile.chainProfileId && it !in hops }
             ChoiceChips(listOf("" to L(fa, "مستقیم", "Direct")) + (hops + extra).map { it.id to it.label },
                 profile.chainProfileId.orEmpty()) { id ->

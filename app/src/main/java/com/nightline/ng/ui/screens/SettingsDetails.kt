@@ -573,6 +573,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
     var http2 by remember { mutableStateOf(false) }
     var fragment by remember { mutableStateOf(false) }
     var ipVersion by remember { mutableStateOf("AUTO") }
+    var turboFirst by remember { mutableStateOf(true) }
     var quickReconnect by remember { mutableStateOf(true) }
     var manualEndpoint by remember { mutableStateOf("") }
     var echMode by remember { mutableStateOf("OFF") }
@@ -605,7 +606,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
                     if(prior==null) store.addProfile(
                         ProfileConfig(
                             id = id,
-                            name = prior?.name ?: nextConfigName(profiles,isFa),
+                            name = "Tor · "+cc.uppercase().ifEmpty { "Auto" },
                             group = "Tor",
                             kind = ProfileKind.TOR,
                             preferredEngine = EngineType.TOR,
@@ -657,6 +658,9 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
             selected = ipVersion, onSelected = { ipVersion = it; message = null }
         )
         Spacer(modifier = Modifier.height(NL.space8))
+        if(scan=="BALANCED" && manualEndpoint.isBlank()) SettingSwitch(
+            title=L(isFa,"شروع سریع، سپس حالت متعادل پس از ۱۸ ثانیه","Try Turbo for 18 s before Balanced"),
+            checked=turboFirst,onCheckedChange={turboFirst=it})
         SettingSwitch(
             title = L(isFa, "اتصال دوبارهٔ سریع", "Quick reconnect"),
             checked = quickReconnect,
@@ -720,6 +724,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
                             noize = noize,
                             fragment = fragment,
                             ipVersion = ipVersion,
+                            turboFirst=turboFirst,
                             quickReconnect = quickReconnect,
                             manualEndpoint = manualEndpoint,
                             echMode = echMode,
@@ -737,11 +742,12 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
                         "تنظیم‌ها قبول نشدند.", "Options refused."
                     )
                 } else {
-                    val profileId = UUID.randomUUID().toString()
-                    store.addProfile(
+                    val prior=profiles.find { it.preferredEngine==EngineType.AETHER && it.aether==options }
+                    val profileId = prior?.id ?: UUID.randomUUID().toString()
+                    if(prior==null) store.addProfile(
                         ProfileConfig(
                             id = profileId,
-                            name = nextConfigName(profiles,isFa),
+                            name = "Aether · "+options.protocol+" · "+options.manualEndpoint.ifBlank { options.scanMode },
                             group = "Aether",
                             kind = ProfileKind.AETHER,
                             preferredEngine = EngineType.AETHER,
@@ -791,7 +797,7 @@ internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
         "WARP" to "libpatt.so",
         "Firefox VPN" to "libfox.so",
         "VEC / OOB" to "libalan-oob.so",
-        "Bridge" to "libfree.so",
+        "Public VPN" to "libfree.so",
         "Concord" to "libconcord.so",
         "Lyrebird" to "liblyrebird.so",
         "Psiphon CLI" to "libpsiphon-tunnel-core.so",

@@ -546,7 +546,12 @@ abstract class NightLineVpnService : VpnService() {
             )
         }
         hevRunning = true
-        delay(350L)
+        val readyUntil=android.os.SystemClock.elapsedRealtime()+350L
+        do {
+            delay(45L)
+            ensureCurrent(gen)
+            if(runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(false)) break
+        } while(android.os.SystemClock.elapsedRealtime()<readyUntil)
         ensureCurrent(gen)
         if (!runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(false)) {
             throw SessionFailure(

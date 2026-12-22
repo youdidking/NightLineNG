@@ -274,7 +274,14 @@ object UniversalConfigParser {
         }
         return ProfileConfig(
             id = UUID.randomUUID().toString(),
-            name = extractName(uri, scheme)?.ifBlank { null } ?: "Node #$idx",
+            name = extractName(uri, scheme)?.ifBlank { null } ?: run {
+                val host=when(scheme) {
+                    "vmess" -> vmessFields(uri)?.get("add")
+                    "ss" -> shadowsocksHostPort(uri)?.first
+                    else -> runCatching { URI(uri).host }.getOrNull()
+                }
+                host?.takeIf { it.isNotBlank() }?.let { scheme.uppercase()+" · "+it } ?: "${scheme.uppercase()} #$idx"
+            },
             group = groupName,
             // URI profiles are standard proxies whichever core runs them;
             // SINGBOX_JSON is reserved for a stored sing-box document.
@@ -382,7 +389,7 @@ object UniversalConfigParser {
         if (scheme == "vmess") return vmessFields(uri)?.get("ps")?.trim()
         val hash = uri.lastIndexOf('#')
         if (hash == -1 || hash >= uri.length - 1) return null
-        return runCatching { URLDecoder.decode(uri.substring(hash + 1), "UTF-8").trim() }
+        return runCatching { URLDecoder.decode(uri.substring(hash + 1).replace("+","%2B"), "UTF-8").trim() }
             .getOrNull() ?: uri.substring(hash + 1).trim()
     }
 

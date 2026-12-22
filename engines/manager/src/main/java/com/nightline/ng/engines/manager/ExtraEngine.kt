@@ -25,7 +25,7 @@ data class ExtraRoute(val kind:String,val choice:String,val mode:String,val para
                 if(VectorCatalog.VECTOR_REGISTRY.none { it.vectorId==c } ||
                     m !in setOf("auto","fixed") || !Regex("(128|256|400|512|768)(_(0|10|20|40)_(single|normal))?").matches(p)) return null
             } else if((c!="auto" && c!="fastest" && c !in java.util.Locale.getISOCountries()) ||
-                m !in setOf("h1","h2","h3") || p !in setOf("auto","dual","ipv4","ipv6","ipv6_first")) return null
+                m !in setOf("auto","h1","h2","h3") || p !in setOf("auto","dual","ipv4","ipv6","ipv6_first")) return null
             return ExtraRoute(kind,c,m,p)
         }
     }
@@ -65,7 +65,7 @@ internal class ExtraEngine(private val context:Context,override val type:EngineT
             closeNow()
             if(t is CancellationException) throw t
             state.value=ConnectionState.ERROR
-            Result.failure(IllegalStateException(if(type==EngineType.VEC) "VEC could not start. Check port and core status." else "Firefox VPN failed. Check sign-in, location and transport."))
+            Result.failure(IllegalStateException(if(type==EngineType.VEC) "VEC could not start. Check port and core status." else if(t.message=="Sign in to Firefox VPN first") "Firefox VPN: sign in under Settings > Firefox VPN." else "Firefox VPN failed. Check sign-in, location and transport."))
         }
     }
     override suspend fun verifyLocalListener(socksPort:Int)=withContext(Dispatchers.IO) { alive() && socksPort==port && localSocksReady(port) }

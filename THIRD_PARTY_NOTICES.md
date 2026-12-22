@@ -56,7 +56,7 @@ this file must not be read as complete.
 - [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) GPL-3.0-or-later, standalone process built by CI.
 - [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.9, Apache-2.0.
 
-- [Bridge Android](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7/native/free), GPL-3.0-or-later. The workflow builds native/free as a standalone program. See tools/android_public.sh and the notices in assets/licenses. The public services are independent of NightLineNG.
+- [Bridge Android](https://github.com/m4hdisa/Bridge-Android/tree/570a78346270d5f6d95b7b211b2d3d8e685dac1f/native/free), GPL-3.0-or-later. The workflow builds native/free as a standalone program. See tools/android_public.sh and the notices in assets/licenses. The public services are independent of NightLineNG.
 
 ## Additional engines
 
@@ -65,14 +65,16 @@ Alan-RIP-Dpi VEC Engine by DrAlanK. Modified Android integration of
 See [NOTICE](NOTICE) and [AGPLv3](licenses/Alan-AGPL-3.0.txt). The VEC sources and OOB library retain their terms.
 GPLv3 and AGPLv3 section 13 apply to the combined work. Provide corresponding source with distributions.
 
-[Arman VPN core v1.0.22](https://github.com/armanlife/arman-vpn-client/tree/v1.0.22)
+[Arman VPN core v1.0.24](https://github.com/armanlife/arman-vpn-client/tree/v1.0.24)
 runs as a separate unmodified process for Firefox VPN. Its license is bundled with the APK.
 
 ## Design references
 
-[Bridge for Android v0.6.1](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7) informed the connection health and recovery controls.
+[Bridge for Android](https://github.com/m4hdisa/Bridge-Android/tree/570a78346270d5f6d95b7b211b2d3d8e685dac1f) informed the connection health and recovery controls.
 
 FlClash v0.9.7 (d488ab6), WhiteDNS/WhiteVPN (bd73289), kos19191/warp-scout-src (ca34aa1) and joycecurcirt539-dot/Mirrly-TG-Proxy (d2103a0).
+
+Hiddify App (12a2e0bd) informed the response time display.
 
 Read for design only; no code copied into the product: 2dust/v2rayNG
 (GPL-3.0, `57907cf354d9769200ed4717b4430d605abe0952`),

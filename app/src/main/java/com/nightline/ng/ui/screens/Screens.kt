@@ -335,37 +335,27 @@ internal fun HomeScreen(
                     }
             }
         }
-        if(!active || dnsOnly) {
-            NLCard(title=L(isFa,"فقط DNS","DNS only")) {
-                Text(L(isFa,"فقط DNS سیستم از DoH می‌گذرد. ترافیک عادی مستقیم است و IP عوض نمی‌شود.",
-                    "Only system DNS uses DoH. Other traffic stays direct and your IP stays visible."))
-                if(!active) OutlinedButton(onClick={onConnectProfile(com.nightline.ng.SessionLauncher.dnsSession,false)}) {
-                    Text(L(isFa,"شروع فقط DNS","Start DNS only"))
-                }
-            }
-        }
         if (!active && allProfiles.isEmpty()) {
             SectionLabel(L(isFa, "روش‌های اتصال", "Connection methods"))
             val choices = listOf(
-                Triple(SettingsPage.PSIPHON, L(isFa, "سایفون", "Psiphon"), Icons.Rounded.Public),
-                Triple(SettingsPage.TOR_AETHER, "Tor", Icons.Rounded.Layers),
-                Triple(SettingsPage.AETHER, "Aether", Icons.Rounded.Cloud),
-                Triple(SettingsPage.GROUPS, L(isFa,"زنجیره و گروه","Groups & chains"), Icons.Rounded.Layers),
-                Triple(SettingsPage.FIREFOX, "Firefox VPN", Icons.Rounded.Public),
-                Triple(SettingsPage.VEC, "VEC / OOB", Icons.Rounded.Shield),
-                Triple(SettingsPage.WIREGUARD, "WireGuard", Icons.Rounded.Shield),
-                Triple(SettingsPage.MASQUE, "WARP / MASQUE", Icons.Rounded.Cloud)
+                SettingsPage.PSIPHON to L(isFa, "سایفون", "Psiphon"),
+                SettingsPage.TOR_AETHER to "Tor",
+                SettingsPage.AETHER to "Aether",
+                SettingsPage.GROUPS to L(isFa,"زنجیره و گروه","Groups & chains"),
+                SettingsPage.FIREFOX to "Firefox VPN",
+                SettingsPage.PUBLIC to L(isFa,"شبکه‌های عمومی","Public networks"),
+                SettingsPage.WIREGUARD to "WireGuard",
+                SettingsPage.MASQUE to "WARP / MASQUE"
             )
             choices.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NL.space12)) {
-                    pair.forEach { (page, label, icon) ->
+                    pair.forEach { (page, label) ->
                         Surface(onClick = { onOpenEngine(page) }, shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .2f))) {
                             Row(Modifier.heightIn(min = 60.dp).padding(horizontal = NL.space12),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (page == SettingsPage.PSIPHON) PsiphonIcon(Modifier.size(26.dp))
-                                else Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                                RouteGlyph(page,Modifier.size(25.dp))
                                 Spacer(Modifier.width(NL.space8))
                                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis)
@@ -417,7 +407,7 @@ internal fun HomeScreen(
                 ) {
                     Text(
                         if (delayBusy) L(isFa, "در حال تست…", "Testing…")
-                        else L(isFa, "تست پینگ", "Test ping")
+                        else L(isFa, "تأخیر پاسخ HTTP", "HTTP response time")
                     )
                 }
             }

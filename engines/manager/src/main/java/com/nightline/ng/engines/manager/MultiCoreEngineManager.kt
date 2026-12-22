@@ -1,6 +1,7 @@
 package com.nightline.ng.engines.manager
 
 import android.content.Context
+import kotlinx.coroutines.ensureActive
 import com.nightline.ng.engines.api.EngineType
 import com.nightline.ng.engines.api.label
 import com.nightline.ng.engines.api.LogBus
@@ -58,7 +59,11 @@ class MultiCoreEngineManager(context: Context) {
         socksPort: Int = options.socksPort,
         chainProfile: ProfileConfig? = null
     ): Result<EngineType> = runCatching {
-        startSessionInternal(profile, options, socksPort, chainProfile).also {
+        val entry=profile.dpiRoute?.let { uri ->
+            require(profile.supportsDpi && chainProfile==null && ExtraRoute.parse(uri)?.engine==EngineType.VEC)
+            ProfileConfig("dpi-"+profile.id,"TCP",preferredEngine=EngineType.VEC,rawConfig=uri)
+        } ?: chainProfile
+        startSessionInternal(profile, options, socksPort, entry).also {
             if (it.isFailure) stopSession()
         }
     }.getOrElse { err ->
@@ -75,6 +80,22 @@ class MultiCoreEngineManager(context: Context) {
         )
         runCatching { stopSession() }
         Result.failure(err)
+    }
+
+    private suspend fun startAdaptive(engine:VpnEngine,profile:ProfileConfig,options:RuntimeOptions,port:Int):Result<Unit> {
+        val config=profile.aether
+        if(engine.type==EngineType.AETHER && config!=null && config.turboFirst &&
+            config.scanMode=="BALANCED" && config.manualEndpoint.isBlank()) {
+            val fast=profile.copy(aether=config.copy(scanMode="TURBO"))
+            val launched=engine.start(fast,options,port)
+            if(launched.isSuccess && kotlinx.coroutines.withTimeoutOrNull(18000L) {
+                    engine.verifyLocalListener(port)
+                }==true) return Result.success(Unit)
+            engine.stop()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            LogBus.log("Aether","Quick attempt ended. Trying balanced mode.")
+        }
+        return engine.start(profile,options,port)
     }
 
     private suspend fun startSessionInternal(
@@ -114,7 +135,7 @@ class MultiCoreEngineManager(context: Context) {
                 chainProfileId = ""
             )
             chainEngine = hop
-            val hopStart = hop.start(chainProfile, hopOptions, hopPort)
+            val hopStart = startAdaptive(hop,chainProfile,hopOptions,hopPort)
             if (hopStart.isFailure) {
                 return Result.failure(
                     IllegalStateException(
@@ -145,7 +166,7 @@ class MultiCoreEngineManager(context: Context) {
         // Own the engine before starting. Cancellation during bootstrap must
         // stop the process even if it never reached the ready state.
         activeEngine = chosen
-        val startResult = if (chosen is ProcessEngineAdapter) {
+        val startResult = if(chosen.type==EngineType.AETHER) startAdaptive(chosen,profile,options,socksPort) else if (chosen is ProcessEngineAdapter) {
             chosen.start(profile, options, socksPort, chainPort)
         } else if (chosen is ExtraEngine) {
             chosen.startVia(profile,socksPort,chainPort)
@@ -230,10 +251,20 @@ class MultiCoreEngineManager(context: Context) {
             return -1
         }
         if (port !in 1024..65534 || port in (options.socksPort - 1)..(options.socksPort + 1)) return -1
+        val dpi=profile.dpiRoute?.let { uri ->
+            if(!profile.supportsDpi || ExtraRoute.parse(uri)?.engine!=EngineType.VEC) return -1
+            ProfileConfig("test-dpi-$port","TCP",preferredEngine=EngineType.VEC,rawConfig=uri)
+        }
+        val hop=dpi?.let { ExtraEngine(appContext,EngineType.VEC) }
         val engine = ProcessEngineAdapter(appContext, profile.preferredEngine, "test-$port")
         return try {
             val testOptions = options.copy(socksPort = port, chainProfileId = "")
-            val started = engine.start(profile, testOptions, port)
+            val entryPort=if(dpi!=null && hop!=null) {
+                val local=java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+                if(local in port..(port+1) || hop.start(dpi,testOptions,local).isFailure || !hop.verifyLocalListener(local)) return -1
+                local
+            } else null
+            val started = engine.start(profile, testOptions, port, entryPort)
             if (started.isFailure) {
                 LogBus.log(
                     "EngineManager",
@@ -251,7 +282,7 @@ class MultiCoreEngineManager(context: Context) {
                 }
             }
         } finally {
-            withContext(NonCancellable) { engine.stop() }
+            withContext(NonCancellable) { try { engine.stop() } finally { hop?.stop() } }
         }
     }
 
@@ -343,7 +374,7 @@ class MultiCoreEngineManager(context: Context) {
     private fun chainProblem(profile: ProfileConfig, chainProfile: ProfileConfig): String? {
         if(profile.preferredEngine==EngineType.VEC) return "VEC must be the entry hop."
         if(profile.preferredEngine==EngineType.FIREFOX && chainProfile.preferredEngine==EngineType.FIREFOX) return "Only one Firefox VPN process can run."
-        if (chainProfile.chainProfileId != null) return "Only one chain hop is supported."
+        if (chainProfile.chainProfileId != null || chainProfile.dpiRoute!=null) return "Only one chain hop is supported."
         if (chainProfile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT))
             return "Psiphon can be the exit of a chain only."
         if (profile.id == chainProfile.id) {

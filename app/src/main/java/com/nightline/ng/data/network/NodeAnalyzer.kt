@@ -87,10 +87,15 @@ object NodeAnalyzer {
         // sample and the better one is the number.
         val addresses = runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
             .distinctBy { it.hostAddress }.sortedBy { it.address.size }.take(4)
-        for (address in addresses) {
-            val first = tcpConnectMs(address, port, timeoutMs)
+        val deadline=System.nanoTime()+timeoutMs.coerceIn(200,15000)*1000000L
+        for ((i,address) in addresses.withIndex()) {
+            val remaining=((deadline-System.nanoTime())/1000000L).toInt()
+            if(remaining<200) break
+            val first = tcpConnectMs(address, port, (remaining/(addresses.size-i)).coerceAtLeast(200))
             if (first > 0) {
-                val second = tcpConnectMs(address, port, timeoutMs)
+                val left=((deadline-System.nanoTime())/1000000L).toInt()
+                if(left<200) return@withContext first
+                val second = tcpConnectMs(address, port, left)
                 return@withContext if (second > 0) minOf(first, second) else first
             }
         }

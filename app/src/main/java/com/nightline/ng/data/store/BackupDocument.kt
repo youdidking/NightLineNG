@@ -92,6 +92,8 @@ object BackupCodec {
                 requireNotNull(profile.routeOptions).arguments(fields[0],fields[2],fields[3])
             }
             profile.copy(
+                dpiRoute=profile.dpiRoute?.also { require(parsed.supportsDpi && profile.chainProfileId==null && com.nightline.ng.engines.manager.ExtraRoute.parse(it)?.engine==EngineType.VEC) },
+                psiphonMode=profile.psiphonMode.takeIf { it in setOf("auto","direct","cdn","conduit") } ?: "auto",
                 routeOptions=profile.routeOptions.takeIf { parsed.preferredEngine==EngineType.PATT },
                 psiphonRegion = profile.psiphonRegion?.takeIf {
                     parsed.kind == ProfileKind.PSIPHON && (it.isEmpty() ||

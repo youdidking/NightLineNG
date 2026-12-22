@@ -11,10 +11,14 @@ class PsiphonSettings private constructor(
 ) {
     val defaultRegion get() = fields["EgressRegion"]?.jsonPrimitive?.content.orEmpty().trim().uppercase()
 
-    fun runtimeJson(port: Int, directory: String, upstream: Int? = null, region: String? = null): String {
+    fun runtimeJson(port: Int, directory: String, upstream: Int? = null, region: String? = null, mode:String="auto"): String {
         require(port in 1024..65534)
         return buildJsonObject {
             fields.forEach { (key, value) -> put(key, value) }
+            if(mode!="auto") {
+                val protocols=requireNotNull(protocolGroups[mode])
+                put("LimitTunnelProtocols",buildJsonArray { protocols.forEach { add(it) } })
+            }
             val exit = region ?: defaultRegion
             require(exit.isEmpty() || validRegion(exit))
             put("EgressRegion", exit)
@@ -32,6 +36,12 @@ class PsiphonSettings private constructor(
     }
 
     companion object {
+        // Protocol identifiers from shirokhorshid-android 2c71930, TunnelManager.
+        val protocolGroups=mapOf(
+            "direct" to listOf("SSH","OSSH","TLS-OSSH","UNFRONTED-MEEK-OSSH","UNFRONTED-MEEK-HTTPS-OSSH","UNFRONTED-MEEK-SESSION-TICKET-OSSH","QUIC-OSSH","SHADOWSOCKS-OSSH","FRONTED-MEEK-OSSH","FRONTED-MEEK-CDN-OSSH","FRONTED-MEEK-HTTP-OSSH","FRONTED-MEEK-CDN-HTTP-OSSH","FRONTED-MEEK-QUIC-OSSH","FRONTED-MEEK-CDN-QUIC-OSSH"),
+            "cdn" to listOf("FRONTED-MEEK-CDN-OSSH","FRONTED-MEEK-CDN-HTTP-OSSH","FRONTED-MEEK-CDN-QUIC-OSSH"),
+            "conduit" to listOf("INPROXY-WEBRTC-SSH","INPROXY-WEBRTC-OSSH","INPROXY-WEBRTC-TLS-OSSH","INPROXY-WEBRTC-UNFRONTED-MEEK-OSSH","INPROXY-WEBRTC-UNFRONTED-MEEK-HTTPS-OSSH","INPROXY-WEBRTC-UNFRONTED-MEEK-SESSION-TICKET-OSSH","INPROXY-WEBRTC-FRONTED-MEEK-OSSH","INPROXY-WEBRTC-FRONTED-MEEK-HTTP-OSSH","INPROXY-WEBRTC-QUIC-OSSH","INPROXY-WEBRTC-FRONTED-MEEK-QUIC-OSSH","INPROXY-WEBRTC-SHADOWSOCKS-OSSH")
+        )
         fun validRegion(code: String) = code.length == 2 && code.all { it in 'A'..'Z' }
         fun availableRegions(values: Collection<String>) =
             values.map { it.trim().uppercase() }.filter(::validRegion).distinct().sorted()

@@ -17,7 +17,7 @@
 
 ۱. از **نودها ← +** لینک، QR یا فایل وارد کنید. برای استفاده از اتصال‌های داخلی، روش دلخواهتان را از صفحهٔ خانه انتخاب کنید.
 
-۲. روی نود بزنید و از **خانه** متصل شوید. زیر نام هر کانفیگ، هسته، روش و پورت را می‌بینید. برای نمونه، `Aether · WG · 443` یک مسیر WireGuard روی پورت ۴۴۳ است.
+۲. روی نود بزنید و از **خانه** متصل شوید. زیر نام هر کانفیگ، هسته، روش و پورت را می‌بینید. برای نمونه، `Aether · WG · 443` یک مسیر WireGuard روی پورت ۴۴۳ است. از منوی نود، پردازش TCP را روی مسیرهای سازگار اعمال کنید.
 
 ۳. برای دیدن **IP و پرچم کشور خروجی** روی «نمایش» بزنید. این اطلاعات از داخل تونل دریافت می‌شوند. در اتصال مستقیم AmneziaWG این استعلام در دسترس نیست.
 
@@ -31,9 +31,13 @@
 - **مسیریابی** · انتخاب برنامه‌ها، قواعد دامنه و IP، تنظیم DNS و زنجیرهٔ پروکسی
 - **شخصی‌سازی** · شش تم، رابط فارسی و انگلیسی، کاهش حرکت و پشتیبان‌گیری رمزگذاری‌شده با WebDAV
 
+- **شبکه‌های عمومی** · Riseup، VPN Gate، Opera و VeePN با فهرست مناطق هر سرویس
+- **اشتراک‌گذاری** · نودها را با لمس طولانی انتخاب کنید و لینک‌های سازگار را در قالب URI یا Base64 کپی کنید. لینک‌ها شامل اطلاعات ورود هستند.
+- **سایفون** · حالت خودکار و تنظیمات دستی، با انتخاب پروتکل‌های مستقیم، CDN و Conduit برای پروفایل‌های هستهٔ بومی
+
 ### انتخاب مسیر
 
-تست **TCP** زمان برقراری ارتباط با سرور را می‌سنجد. تست **HTTP 204** درخواست را از مسیر پروکسی عبور می‌دهد. برای مسیرهایی مثل سایفون و Tor از «اتصال و تست» استفاده کنید. در تنظیمات می‌توانید تعداد نمونه‌ها، مهلت تست و بازیابی خودکار تونل را انتخاب کنید.
+تست **TCP** زمان برقراری ارتباط با سرور را می‌سنجد. تست **HTTP 204** زمان ارسال درخواست تا دریافت اولین بایت پاسخ معتبر را از داخل تونل می‌سنجد. زمان برقراری SOCKS و TLS در این عدد نیست. برای مسیرهایی مثل سایفون و Tor از «اتصال و تست» استفاده کنید. در تنظیمات می‌توانید تعداد نمونه‌ها، مهلت تست و بازیابی خودکار تونل را انتخاب کنید.
 
 برای تنظیم دستی پل‌های Tor، مقصد WARP یا نام سرور MASQUE، بخش پیشرفتهٔ همان روش را باز کنید. گزینه‌های در دسترس به نسخهٔ اندروید و پروتکل انتخابی بستگی دارند.
 
@@ -87,6 +91,6 @@
 <details>
 <summary>Credits</summary>
 
-[v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android/releases/tag/v0.6.1) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+[Hiddify](https://github.com/hiddify/hiddify-app) · [v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
 
 </details>

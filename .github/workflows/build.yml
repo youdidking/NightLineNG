@@ -534,14 +534,9 @@ jobs:
             cp "$so" "app/src/main/jniLibs/$abi/libtor.so"
             chmod 755 "app/src/main/jniLibs/$abi/libtor.so"
           done
-          # geoip/geoip6 only if the AAR really carries them; the adapter
-          # refuses an exit country without geoip instead of pretending.
-          mkdir -p app/src/main/assets/tor app/src/main/assets/licenses
-          for f in geoip geoip6; do
-            found=$(find /tmp/tor-aar -name "$f" -type f | head -1)
-            if [ -n "$found" ]; then cp "$found" "app/src/main/assets/tor/$f";
-            else echo "::warning::no $f in tor-android $TOR_VER; Tor exit country will be refused"; fi
-          done
+          # TorCountries derives both address families from the existing DB-IP table.
+          test -s app/src/main/assets/geoip/country.bin
+          mkdir -p app/src/main/assets/licenses
           curl -fsSL "https://raw.githubusercontent.com/guardianproject/tor-android/8a79302e9b931e4545583d935dd71df1b0148941/LICENSE" \
             -o app/src/main/assets/licenses/tor-android-LICENSE.txt
           ls -lh app/src/main/jniLibs/*/libtor.so app/src/main/assets/tor/ || true
@@ -826,7 +821,7 @@ jobs:
           if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
             gradle :app:assembleRelease --stacktrace
           else
-            gradle :app:assembleDebug --stacktrace
+            gradle -PcompactArtifact :app:assembleDebug --stacktrace
           fi
 
       - name: Verify cores and panel inside each split APK

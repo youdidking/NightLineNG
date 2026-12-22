@@ -64,7 +64,7 @@ internal class PsiphonEngineAdapter(private val context: Context) : VpnEngine {
                 .joinToString("") { "%02x".format(it) }
             val root = File(context.noBackupFilesDir, "psiphon/$key")
             check(root.isDirectory || root.mkdirs()) { "Could not prepare Psiphon storage." }
-            val callbacks = Host(settings.runtimeJson(socksPort, root.absolutePath, upstream, profile.psiphonRegion), profile.id)
+            val callbacks = Host(settings.runtimeJson(socksPort, root.absolutePath, upstream, profile.psiphonRegion,profile.psiphonMode), profile.id)
             host = callbacks
             status.value = ConnectionState.CONNECTING
             try {

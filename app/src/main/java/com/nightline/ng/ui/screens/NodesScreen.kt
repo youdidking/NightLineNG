@@ -1,6 +1,7 @@
 package com.nightline.ng.ui.screens
 
 import com.nightline.ng.engines.api.label
+import com.nightline.ng.data.parser.portableLink
 import com.nightline.ng.engines.api.displayLabel
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
@@ -105,6 +106,24 @@ fun NodesScreen(
     var multi by remember { mutableStateOf(false) }
     var batch by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(id:String) { batch=if(id in batch) batch-id else batch+id }
+    var shareRows by remember { mutableStateOf(emptyList<ProfileConfig>()) }
+    if(shareRows.isNotEmpty()) {
+        val links=remember(shareRows) { shareRows.mapNotNull { it.portableLink() }.distinct() }
+        fun copyLinks(encoded:Boolean) {
+            val text=links.joinToString("\n")
+            clipboard.setText(AnnotatedString(if(encoded) com.nightline.ng.engines.api.NightLineBase64.encode(text.toByteArray()) else text))
+            shareRows=emptyList()
+        }
+        AlertDialog(onDismissRequest={shareRows=emptyList()},
+            title={Text(L(isFa,"کپی لینک‌ها","Copy links")+" · "+links.size+"/"+shareRows.size)},
+            text={Text(L(isFa,"لینک‌ها اطلاعات اتصال دارند. تنظیمات محلی، زنجیره و نودهای داخلی صادر نمی‌شوند.",
+                "Links contain credentials. Local settings, chains and built-in nodes are excluded."))},
+            confirmButton={TextButton(enabled=links.isNotEmpty(),onClick={copyLinks(false)}) { Text("URI") }},
+            dismissButton={Row {
+                TextButton(onClick={shareRows=emptyList()}) { Text(L(isFa,"لغو","Cancel")) }
+                TextButton(enabled=links.isNotEmpty(),onClick={copyLinks(true)}) { Text("Base64") }
+            }})
+    }
     var copyIds by remember { mutableStateOf(emptySet<String>()) }
     var sortMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("TEST") }
     var banner by remember { mutableStateOf<String?>(null) }
@@ -113,6 +132,11 @@ fun NodesScreen(
     var showImport by remember { mutableStateOf(false) }
     var importInput by remember { mutableStateOf("") }
     var editId by remember { mutableStateOf<String?>(null) }
+    var dpiId by remember { mutableStateOf<String?>(null) }
+    dpiId?.let { id ->
+        AlertDialog(onDismissRequest={dpiId=null},confirmButton={TextButton(onClick={dpiId=null}) { Text(L(isFa,"بستن","Close")) }},
+            text={ androidx.compose.foundation.lazy.LazyColumn { item { ExtraSettings(store,isFa,false,id) { dpiId=null } } } })
+    }
     var chainId by remember { mutableStateOf<String?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var showExport by remember { mutableStateOf(false) }
@@ -246,7 +270,7 @@ fun NodesScreen(
     val state by NightLineVpnService.serviceState.collectAsStateWithLifecycle()
     fun live(p:ProfileConfig)=NightLineVpnService.serviceState.value==ConnectionState.CONNECTED &&
         NightLineVpnService.runningProfile.value?.let { node -> node.id==p.id && node.rawConfig==p.rawConfig &&
-            node.chainProfileId==p.chainProfileId && node.routeOptions==p.routeOptions && node.aether==p.aether && node.tor==p.tor }==true && p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
+            node.dpiRoute==p.dpiRoute && node.psiphonMode==p.psiphonMode && node.chainProfileId==p.chainProfileId && node.routeOptions==p.routeOptions && node.aether==p.aether && node.tor==p.tor }==true && p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
     fun canStart(p:ProfileConfig)=onStartTest!=null && state in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR) &&
         p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
     fun testTunnel(p:ProfileConfig,start:Boolean) {
@@ -490,6 +514,13 @@ fun NodesScreen(
         if(pinnedOnly || failedOnly) TextButton(onClick={pinnedOnly=false;failedOnly=false}) {
             Text(L(isFa,"پاک کردن فیلتر","Clear filters")+" · "+visible.size)
         }
+        if(multi && targetsInView.isNotEmpty()) Row {
+            TextButton(onClick={shareRows=targetsInView}) { Text(L(isFa,"کپی لینک‌ها","Copy links")) }
+            TextButton(onClick={
+                val pin=targetsInView.any { !it.pinned }
+                store.setPins(targetsInView.map { it.id }.toSet(),pin)
+            }) { Text(if(targetsInView.any { !it.pinned }) L(isFa,"پین","Pin") else L(isFa,"برداشتن پین","Unpin")) }
+        }
         if(multi) Row {
             TextButton(onClick={batch=visible.map { it.id }.toSet()}) { Text(L(isFa,"انتخاب همه","Select all")+" · "+targetsInView.size) }
             TextButton(onClick={multi=false; batch=emptySet()}) { Text(L(isFa,"پایان","Done")) }
@@ -633,6 +664,7 @@ fun NodesScreen(
                                     else MenuEntry(L(isFa,"تست HTTP در دسترس نیست","HTTP test unavailable"),enabled=false) {},
                                     if(!NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null && remember(profile) { NodeAnalyzer.extractHostPort(profile)!=null })
                                         MenuEntry("TCP",enabled=!busy) { tcpTest(listOf(profile)) } else null,
+                                    if(remember(profile.rawConfig,profile.name) { profile.portableLink()!=null }) MenuEntry(L(isFa,"کپی لینک","Copy link")) { shareRows=listOf(profile) } else null,
                                     MenuEntry(L(isFa,"کپی در گروه","Copy to group")) { copyIds=setOf(profile.id) },
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")
@@ -641,7 +673,8 @@ fun NodesScreen(
                                     MenuEntry(L(isFa, "تغییر نام", "Rename")) {
                                         editId = profile.id
                                     },
-                                    MenuEntry(L(isFa, "زنجیره", "Chain")) { chainId = profile.id },
+                                    if(profile.supportsDpi || profile.dpiRoute!=null) MenuEntry(L(isFa,"پردازش TCP · VEC","TCP processing · VEC")) { dpiId=profile.id } else null,
+                                    if(profile.dpiRoute==null) MenuEntry(L(isFa, "زنجیره", "Chain")) { chainId = profile.id } else null,
                                     null,
                                     MenuEntry(L(isFa, "حذف", "Delete")) { deleteId = profile.id }
                                 )

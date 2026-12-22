@@ -74,7 +74,7 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
             if(cfg.manualEndpoint.isEmpty()) "Auto" else port(cfg.manualEndpoint.substringAfterLast(':').toIntOrNull()))
     }
     if(p.kind==ProfileKind.TOR) return RouteInfo(engine,"Onion","Direct","Auto")
-    if(p.kind==ProfileKind.PSIPHON) return RouteInfo(engine,"Tunnel",if(p.chainProfileId!=null) "SOCKS5" else "Auto","Auto")
+    if(p.kind==ProfileKind.PSIPHON) return RouteInfo(engine,"Tunnel",p.psiphonMode.uppercase(),p.psiphonRegion?.ifBlank { "Auto" } ?: "Auto")
     p.masqueConfig?.let { return RouteInfo(engine,"MASQUE",it.transport,port(it.connectPort)) }
     val endpoint=port(NodeAnalyzer.extractHostPort(p)?.second)
     if(p.wireGuard!=null) return RouteInfo(engine,if(p.amneziaWg!=null) "AWG" else "WG","UDP",endpoint)
@@ -120,7 +120,10 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
 
 internal fun nodeDescriptor(p:ProfileConfig,fa:Boolean=false):String {
     val info=describeRoute(p)
-    val line=info.summary()
+    val parts=info.summary().split(" · ")
+    val nameParts=p.label.split(" · ").map { it.lowercase() }.toSet()
+    val detail=parts.filterNot { it.lowercase() in nameParts }.joinToString(" · ").ifBlank { info.summary() }
+    val line=detail + (p.dpiRoute?.let { ExtraRoute.parse(it) }?.let { " · "+it.choice } ?: "")
     return if(fa) line.replace("Auto","خودکار") else line
 }
 

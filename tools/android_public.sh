@@ -2,7 +2,7 @@
 set -euo pipefail
 root="$PWD/app/src/main"
 src="$(mktemp -d)"
-rev=4c44e07ca5d5b9b62c823919df74d0516a9b5dc7
+rev=570a78346270d5f6d95b7b211b2d3d8e685dac1f
 git init -q "$src"
 git -C "$src" fetch --depth=1 https://github.com/m4hdisa/Bridge-Android.git "$rev"
 git -C "$src" checkout --detach FETCH_HEAD
