@@ -39,6 +39,9 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
         else -> p.preferredEngine.displayName
     }
     fun port(number:Int?)=number?.takeIf { it in 1..65535 }?.toString() ?: "—"
+    PublicRoute.parse(raw)?.let {
+        return RouteInfo(engine,it.name,if(it.tcpOnly) "HTTPS" else "OpenVPN",it.region.ifEmpty { "Auto" })
+    }
     if(raw=="nightline:dns") return RouteInfo(engine,"DNS","DoH","—")
     if(scheme=="patt" && PattRuntime.valid(raw)) {
         val (mode,_,transport,bridge)=raw.substringBefore('?').removePrefix("patt://").split('/')
@@ -53,7 +56,9 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
             "wg","gool-classic" -> "UDP"
             else -> if(transport=="auto") "Auto" else transport.uppercase()
         }
-        return RouteInfo(engine,type,method,"Auto")
+        val endpoint=p.routeOptions?.peer.orEmpty().substringAfterLast(':').toIntOrNull()
+        val chosen=if(mode=="tor" && !p.routeOptions?.bridges.isNullOrEmpty()) "Bridge" else method
+        return RouteInfo(engine,type,chosen,endpoint?.let { port(it) } ?: "Auto")
     }
     p.aether?.let { cfg ->
         val method=when(cfg.protocol.uppercase()) {

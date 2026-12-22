@@ -11,11 +11,11 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / 'app/src/main'
 LICENSES = MAIN / 'assets/licenses'
-BASE = 'https://github.com/youdidking/NightLineNG/releases/download/v1.0.0/'
+BASE = 'https://github.com/youdidking/NightLineNG/releases/download/v1.5.0/'
 PSI = 'https://github.com/Psiphon-Labs/psiphon-tunnel-core/releases/download/v2.0.44/'
 PREVIOUS = {
-    'arm64-v8a': 'ae0670feda2b7415fbf6e209bcfdc89f9a8467b779b5e747418b3c663857943e',
-    'armeabi-v7a': '08a85cecdd273f3aa7b9bedb3d9858f1fbbfddb5e540195dcdc8be7b86294a18'
+    'arm64-v8a': '77bb2d2b8781bc882c7d34606832143f96e2ab9d519fbde2df1c703ef8724983',
+    'armeabi-v7a': 'e593c102e2f1c7c324f215a85e5f15ca67bd5a733413b1461f339591bd002173'
 }
 
 def verified(url, expected, cache):
@@ -86,7 +86,7 @@ def prepare(cache, only):
     # Import native libraries and data only. All Kotlin, Java, manifests, XML
     # and DEX are rebuilt by Gradle from the current project.
     for abi, sha in PREVIOUS.items():
-        with ZipFile(verified(BASE+f'NightLineNG-v1.0.0-{abi}.apk',sha,cache)) as z:
+        with ZipFile(verified(BASE+f'NightLineNG-v1.5.0-{abi}.apk',sha,cache)) as z:
             for name in z.namelist():
                 if '..' in Path(name).parts or name.endswith('/'):
                     continue

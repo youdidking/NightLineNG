@@ -95,7 +95,7 @@ object ConfigCompiler {
                 }
                 validatedUsqueConfig(raw)
             }
-            EngineType.PATT -> error("Patt uses CLI arguments")
+            EngineType.PUBLIC, EngineType.PATT -> error("Patt uses CLI arguments")
             EngineType.CONCORD -> ClashConfig.render(raw,socksPort)
             EngineType.PSIPHON -> error("Psiphon uses its own Android library.")
             EngineType.AMNEZIAWG -> throw IllegalArgumentException(

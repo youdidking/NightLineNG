@@ -72,6 +72,8 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
     var tactics by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
     var relay by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
     var limit by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("180") }
+    var custom by remember(mode) { mutableStateOf(RouteOptions()) }
+    var fragment by remember(mode) { mutableStateOf(false) }
     val saved by store.profiles.collectAsState()
     val chosen by store.selectedProfileId.collectAsState()
     var agree by remember { mutableStateOf(false) }
@@ -98,7 +100,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             ChoiceChips(listOf("auto" to "Auto","first" to L(fa,"اول پل","Bridge first"),
                 "never" to L(fa,"بدون پل","No bridges")),bridges) { bridges=it }
         }
-        if(!warp) {
+        Column {
             TextButton(onClick={expanded=!expanded}) {
                 Text(L(fa,"تنظیمات پیشرفته","Advanced settings")+if(expanded) " −" else " +")
             }
@@ -116,7 +118,42 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 Text(L(fa,"منبع پل","Bridge source"))
                 ChoiceChips(listOf("auto" to "Auto","only" to "Relays","off" to "BridgeDB"),relay) { relay=it }
             }
-            if(expanded) Text(L(fa,"برای پروکسی بالادستی از منوی نود، زنجیره را انتخاب کنید.","Choose Chain in the node menu to add an upstream proxy."))
+            if(expanded && category=="tor" && bridges!="never") {
+                OutlinedTextField(custom.bridges,{custom=custom.copy(bridges=it.take(4096))},
+                    label={Text(L(fa,"پل دستی، یک آدرس یا obfs4 در هر خط","Custom bridges, one address or obfs4 line each"))},
+                    modifier=Modifier.fillMaxWidth(),maxLines=5)
+            }
+            if(expanded && ps && transport!="direct") {
+                ToolField("CDN IPv4",custom.cdnIp) { custom=custom.copy(cdnIp=it.trim()) }
+                if(custom.cdnIp.isNotBlank()) ToolField("CDN SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
+            }
+            if(expanded && warp) {
+                Text(L(fa,"روش انتخاب مسیر","Route selection"))
+                ChoiceChips(listOf("auto","turbo","balanced","thorough","verified","ironclad").map { it to it },custom.scan) { custom=custom.copy(scan=it) }
+                Text(L(fa,"نسخهٔ IP","IP version"))
+                ChoiceChips(listOf("auto","v4","v6","both").map { it to it },custom.family) { custom=custom.copy(family=it) }
+                if(mode=="wg" || mode=="masque") ToolField(L(fa,"مقصد دستی IP:Port","Manual IP:Port"),custom.peer) { custom=custom.copy(peer=it.trim()) }
+                if(mode in setOf("masque","gool","mim")) ToolField("MASQUE SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
+                if(transport=="h2") {
+                    SettingSwitch(title="TLS Fragment",checked=fragment,onCheckedChange={
+                        fragment=it
+                        if(it) custom=custom.copy(fragmentSize=custom.fragmentSize.ifEmpty { "16-32" },fragmentDelay=custom.fragmentDelay.ifEmpty { "2-10" })
+                    })
+                    if(fragment) {
+                        ToolField(L(fa,"اندازه به بایت","Size in bytes"),custom.fragmentSize) { custom=custom.copy(fragmentSize=it.trim()) }
+                        ToolField(L(fa,"تأخیر به میلی‌ثانیه","Delay in ms"),custom.fragmentDelay) { custom=custom.copy(fragmentDelay=it.trim()) }
+                    }
+                } else {
+                    Text("Noise")
+                    ChoiceChips(listOf("auto","off","light","firewall","balanced","gfw","aggressive").map { it to it },custom.noise) { custom=custom.copy(noise=it) }
+                }
+                SettingSwitch(title=L(fa,"اتصال مجدد سریع","Quick reconnect"),checked=custom.quick,onCheckedChange={ custom=custom.copy(quick=it) })
+            }
+            if(expanded) TextButton(onClick={
+                custom=RouteOptions();fragment=false;fast=false;slow=false;online=false;alternate=false
+                tactics="auto";relay="auto";limit="180"
+            }) { Text(L(fa,"بازنشانی تنظیمات پیشرفته","Reset advanced settings")) }
+            if(expanded && !warp) Text(L(fa,"برای پروکسی بالادستی از منوی نود، زنجیره را انتخاب کنید.","Choose Chain in the node menu to add an upstream proxy."))
         }
         if(warp) {
             Row {
@@ -144,9 +181,22 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             val flags=listOf(fast,slow,online).joinToString("/") { if(it) "1" else "0" }
             val extra="$flags/$tactics/${if(bridges=="never") "auto" else relay}/$limit/${if(alternate) "alternate" else "auto"}"
             val raw="patt://$mode/${region.ifBlank { "auto" }}/$transport/$bridges"+if(warp || extra=="0/0/0/auto/auto/180/auto") "" else "?$extra"
-            val old=store.profiles.value.firstOrNull { it.rawConfig==raw }
+            val extraOptions=when {
+                warp -> custom.copy(
+                    noise=if(transport=="h2") "auto" else custom.noise,
+                    fragmentSize=if(transport=="h2" && fragment) custom.fragmentSize.ifEmpty { "16-32" } else "",
+                    fragmentDelay=if(transport=="h2" && fragment) custom.fragmentDelay.ifEmpty { "2-10" } else "")
+                ps && transport!="direct" && custom.cdnIp.isNotBlank() -> custom
+                !ps && bridges!="never" -> custom.copy(bridges=custom.bridges.trim())
+                else -> RouteOptions()
+            }.takeUnless { it==RouteOptions() }
+            if(runCatching { extraOptions?.arguments(mode,transport,bridges) }.isFailure) {
+                message=L(fa,"آدرس، نام سرور، پل یا بازهٔ واردشده معتبر نیست.","Invalid address, server name, bridge or range.")
+                return@Button
+            }
+            val old=store.profiles.value.firstOrNull { it.rawConfig==raw && it.routeOptions==extraOptions }
             val id=old?.id ?: UUID.randomUUID().toString()
-            if(old==null) store.addProfile(ProfileConfig(id,nextConfigName(saved,fa),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw))
+            if(old==null) store.addProfile(ProfileConfig(id,nextConfigName(saved,fa),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")

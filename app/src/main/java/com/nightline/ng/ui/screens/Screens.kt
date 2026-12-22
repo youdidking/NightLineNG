@@ -120,6 +120,7 @@ internal fun HomeScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var fallbackTriedFor by remember { mutableStateOf<String?>(null) }
     var nowElapsed by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    val pathDelay by NightLineVpnService.pathDelay.collectAsStateWithLifecycle()
     val connected = connectionState == ConnectionState.CONNECTED
     val active = connected ||
         connectionState == ConnectionState.CONNECTING ||
@@ -142,7 +143,7 @@ internal fun HomeScreen(
     }
 
     // A new session or node must never inherit the last session's numbers.
-    LaunchedEffect(connectedSince, activeProfile?.id) {
+    LaunchedEffect(connectedSince, activeProfile?.id, connected, pathDelay) {
         realDelayMs = null
     }
 
@@ -159,7 +160,7 @@ internal fun HomeScreen(
                     val options = current.toRuntimeOptions()
                         .copy(enableFragment = useFragment || current.enableFragment)
                     val measured = engineManager.testProfile(profile, options, port) { testPort ->
-                        NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs)
+                        NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs,options.probeSamples)
                     }
                     store.saveBatch(listOf(profile),mapOf(profile.id to measured))
                     measured
@@ -275,21 +276,21 @@ internal fun HomeScreen(
                 ExitInfo(store, settings, sessionPort, activeProfile.kind == ProfileKind.AMNEZIAWG)
             }
         }
+        if(connected && pathDelay!=null && (pathDelay ?: 0)<0) {
+            Text(L(isFa,"تونل پاسخ نداد؛ بررسی ادامه دارد","Tunnel not responding. Checking again."),
+                color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        }
         NLCard(onClick = onOpenNodes) {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (activeProfile != null && !active) {
-                    CountryBadge(profileBadge(activeProfile))
-                } else {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.padding(end = NL.space12).size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(if (activeProfile != null) Icons.Rounded.Layers else Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
-                }
                 Column(modifier = Modifier.weight(1f).padding(end = NL.space12)) {
                     Text(
                         text = activeProfile?.label ?: L(isFa, "افزودن اولین سرور", "Add your first server"),
@@ -315,7 +316,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (activeProfile != null) PingChip(ms = realDelayMs ?: activeProfile.lastPingMs)
+                if (activeProfile != null) PingChip(ms = if(connected) realDelayMs ?: pathDelay else activeProfile.lastPingMs)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -347,7 +348,9 @@ internal fun HomeScreen(
             SectionLabel(L(isFa, "روش‌های اتصال", "Connection methods"))
             val choices = listOf(
                 Triple(SettingsPage.PSIPHON, L(isFa, "سایفون", "Psiphon"), Icons.Rounded.Public),
-                Triple(SettingsPage.TOR_AETHER, "Tor / Aether", Icons.Rounded.Layers),
+                Triple(SettingsPage.TOR_AETHER, "Tor", Icons.Rounded.Layers),
+                Triple(SettingsPage.AETHER, "Aether", Icons.Rounded.Cloud),
+                Triple(SettingsPage.GROUPS, L(isFa,"زنجیره و گروه","Groups & chains"), Icons.Rounded.Layers),
                 Triple(SettingsPage.WIREGUARD, "WireGuard", Icons.Rounded.Shield),
                 Triple(SettingsPage.MASQUE, "WARP / MASQUE", Icons.Rounded.Cloud)
             )
@@ -396,12 +399,13 @@ internal fun HomeScreen(
                         delayBusy = true
                         scope.launch {
                             try {
-                                val samples = NodeAnalyzer.measureColdWarmRealDelay(
-                                    sessionPort, settings.toRuntimeOptions().realDelayUrl,settings.toRuntimeOptions().probeMs)
+                                val generation=NightLineVpnService.recoveryCount.value
+                                val measured = NodeAnalyzer.measureRealHttp204Delay(
+                                    sessionPort, settings.toRuntimeOptions().realDelayUrl,settings.toRuntimeOptions().probeMs,settings.toRuntimeOptions().probeSamples)
                                 if (NightLineVpnService.connectedSince.value != connectedSince ||
                                     NightLineVpnService.runningProfile.value?.id != activeProfile.id ||
                                     NightLineVpnService.serviceState.value != ConnectionState.CONNECTED) return@launch
-                                val measured = listOf(samples.warmMs,samples.coldMs).filter { it>0 }.minOrNull() ?: -1
+                                if(generation!=NightLineVpnService.recoveryCount.value) return@launch
                                 realDelayMs = measured
                                 withContext(Dispatchers.IO) { store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured)) }
                             } finally { delayBusy = false }

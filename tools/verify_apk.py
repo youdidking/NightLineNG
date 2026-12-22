@@ -6,10 +6,10 @@ from zipfile import ZipFile
 
 abi_targets = {'armeabi-v7a': (1, 40), 'arm64-v8a': (2, 183)}
 libraries = {'lib' + x + '.so' for x in (
-    'patt','psiphon-tunnel-core','lyrebird','concord','xray', 'singbox','usque','hev-socks5-tunnel','nightline-awg','tor','aether',
+    'free','patt','psiphon-tunnel-core','lyrebird','concord','xray', 'singbox','usque','hev-socks5-tunnel','nightline-awg','tor','aether',
     'nightline-tun2socks','gojni','c++_shared')}
 assets = [
-    'patt/regions.txt','patt/entries.txt',
+    'licenses/Bridge-GPL.txt','licenses/Bridge-gvisor.txt','patt/regions.txt','patt/entries.txt',
     'nightline/worker-single-file.js', 'geoip/country.bin',
     'licenses/db-ip-lite-CC-BY-4.0.txt', 'licenses/NightLineNG-GPL-3.0.txt',
     'licenses/THIRD_PARTY_NOTICES.md', 'licenses/psiphon-tunnel-core-LICENSE.txt',

@@ -86,7 +86,13 @@ object BackupCodec {
             val parsed = builtInProfile(profile)
                 ?: UniversalConfigParser.parsePayload(profile.rawConfig, profile.group).singleOrNull()
             require(parsed != null) { "A profile config is not one valid config this app accepts." }
+            if(parsed.preferredEngine==EngineType.PATT && profile.routeOptions!=null) {
+                val fields=profile.rawConfig.substringBefore('?').removePrefix("patt://").split('/')
+                require(fields.size==4)
+                requireNotNull(profile.routeOptions).arguments(fields[0],fields[2],fields[3])
+            }
             profile.copy(
+                routeOptions=profile.routeOptions.takeIf { parsed.preferredEngine==EngineType.PATT },
                 psiphonRegion = profile.psiphonRegion?.takeIf {
                     parsed.kind == ProfileKind.PSIPHON && (it.isEmpty() ||
                         com.nightline.ng.engines.api.PsiphonSettings.validRegion(it))
@@ -232,6 +238,10 @@ object BackupCodec {
      */
     private fun builtInProfile(profile: ProfileConfig): ProfileConfig? {
         val raw = profile.rawConfig.trim()
+        if (profile.preferredEngine==EngineType.PUBLIC) {
+            requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(raw))
+            return ProfileConfig(profile.id,profile.name,preferredEngine=EngineType.PUBLIC,rawConfig=raw)
+        }
         if (profile.kind == ProfileKind.PSIPHON) {
             requireNotNull(com.nightline.ng.engines.api.PsiphonSettings.parse(raw)) { "Invalid Psiphon profile." }
             return ProfileConfig(id = profile.id, name = profile.name, rawConfig = raw,

@@ -36,7 +36,7 @@ class MultiCoreEngineManager(context: Context) {
 
     private val psiphon = PsiphonEngineAdapter(appContext)
     private val adapters: Map<EngineType, VpnEngine> =
-        listOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.MASQUE, EngineType.TOR, EngineType.AETHER, EngineType.PATT, EngineType.CONCORD)
+        listOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.MASQUE, EngineType.TOR, EngineType.AETHER, EngineType.PATT, EngineType.CONCORD, EngineType.PUBLIC)
             .associateWith { type -> ProcessEngineAdapter(appContext, type) } + (EngineType.PSIPHON to psiphon)
 
     val engines: Map<EngineType, VpnEngine> = adapters
@@ -197,7 +197,7 @@ class MultiCoreEngineManager(context: Context) {
         port: Int,
         probe: suspend (Int) -> Int
     ): Int {
-        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT)) return -1
+        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT,EngineType.PUBLIC)) return -1
         if (profile.kind == ProfileKind.AMNEZIAWG ||
             profile.preferredEngine == EngineType.AMNEZIAWG ||
             profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||

@@ -22,7 +22,6 @@ import java.io.FileOutputStream
 import java.net.URI
 import java.security.MessageDigest
 import com.nightline.ng.engines.api.NightLineBase64
-import com.nightline.ng.data.network.OfflineCountry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -50,9 +49,6 @@ class NightLineStore(context: Context) {
     private val selectedFile = File(context.filesDir, "selected_profile_id.txt")
     private val rulesDir = File(context.filesDir, "rules")
     private val lock = Any()
-    private val appContext = context.applicationContext
-    private val countryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val countryAttempted = mutableSetOf<String>()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -76,7 +72,6 @@ class NightLineStore(context: Context) {
     val selectedProfileId: StateFlow<String?> = _selectedProfileId.asStateFlow()
 
     /** Re-read everything from disk (after a restore, or to check a write). */
-    init { scheduleCountryEnrichment(_profiles.value) }
 
     fun reloadFromDisk() = synchronized(lock) {
         _profiles.value = loadProfiles()
@@ -89,10 +84,6 @@ class NightLineStore(context: Context) {
         if (_profiles.value.none { it.id == id }) return@synchronized
         _selectedProfileId.value = id
         saveSelectedId(id)
-        _profiles.value.find { it.id == id }?.let { profile ->
-            synchronized(countryAttempted) { countryAttempted.remove(profile.id + "\n" + profile.rawConfig.hashCode()) }
-            scheduleCountryEnrichment(listOf(profile))
-        }
     }
 
     /** Adds a profile; the same config already in the same group is replaced, not duplicated. */
@@ -144,7 +135,7 @@ class NightLineStore(context: Context) {
         // The manager and compiler build both dialerProxy (Xray) and detour
         // (sing-box URI); a WireGuard endpoint has no verified detour.
         if (hop.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT)) return "Psiphon must be the exit."
-        if (!profile.rawConfig.startsWith("patt://psiphon/") && !profile.rawConfig.startsWith("patt://tor/") && profile.preferredEngine !in setOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.PSIPHON)) {
+        if (!profile.rawConfig.startsWith("patt://psiphon/") && !profile.rawConfig.startsWith("patt://tor/") && profile.preferredEngine !in setOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.PSIPHON, EngineType.PUBLIC)) {
             return "Choose Xray, sing-box URI or Psiphon as the exit."
         }
         if (profile.wireGuard != null || profile.kind == ProfileKind.WIREGUARD ||
@@ -715,7 +706,7 @@ class NightLineStore(context: Context) {
             }.getOrDefault(raw)
             else -> raw
         }
-        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor
+        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions
     }
 
     fun copyToGroup(ids:Set<String>,group:String):Int = synchronized(lock) {
@@ -734,44 +725,11 @@ class NightLineStore(context: Context) {
         val reread = runCatching { json.decodeFromString<List<ProfileConfig>>(profilesFile.readText()) }.getOrNull()
             ?: return
         _profiles.value = reread
-        scheduleCountryEnrichment(reread)
         val selected = preferredSelectedId?.takeIf { id -> reread.any { it.id == id } } ?: reread.firstOrNull()?.id
         _selectedProfileId.value = selected
         saveSelectedId(selected)
     }
 
-
-    /**
-     * Server country from the offline table, in the background, whenever
-     * profiles land (import, subscription, add, edit, restore). It never
-     * blocks or fails the action that stored them, each config text is tried
-     * once per process, chunks respect the lookup cap, and a result is
-     * applied only when the profile still holds the same config. Hostnames
-     * need the system resolver; no address goes to a geolocation service.
-     */
-    private fun scheduleCountryEnrichment(profiles: List<ProfileConfig>) {
-        val targets = synchronized(countryAttempted) {
-            profiles.filter { it.countryCode.isNullOrBlank() && it.kind != ProfileKind.PSIPHON }
-                .filter { countryAttempted.add(it.id + "\n" + it.rawConfig.hashCode()) }
-        }
-        if (targets.isEmpty()) return
-        countryScope.launch {
-            for (chunk in targets.chunked(OfflineCountry.MAX_PROFILES)) {
-                val codes = OfflineCountry.lookupProfiles(appContext, chunk).getOrNull()?.codes
-                    ?: return@launch
-                if (codes.isEmpty()) continue
-                val byId = chunk.associateBy { it.id }
-                synchronized(lock) {
-                    val next = _profiles.value.map { current ->
-                        val code = codes[current.id]
-                        if (code == null || byId[current.id]?.rawConfig != current.rawConfig) current
-                        else current.copy(countryCode = code)
-                    }
-                    if (next != _profiles.value) applyProfiles(next)
-                }
-            }
-        }
-    }
 
     private fun applySubs(list: List<SubscriptionItem>) {
         if (!writeAtomically(subsFile, json.encodeToString(list))) return

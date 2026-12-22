@@ -24,7 +24,8 @@ enum class EngineType(
     // API 26, so the adapter refuses it below that instead of breaking API 24.
     TOR("Tor", "libtor.so"),
     AETHER("Aether", "libaether.so"),
-    PATT("Aether (P83)", "libpatt.so"),
+    PUBLIC("Bridge", "libfree.so"),
+    PATT("Aether", "libpatt.so"),
     CONCORD("Concord","libconcord.so"),
     PSIPHON("Psiphon", "libgojni.so")
 }
@@ -86,6 +87,7 @@ data class RuntimeOptions(
     val dnsServer: String = "1.1.1.1",
     val enableIpv6: Boolean = false,
     val reconnectOnChange: Boolean = false,
+    val monitorTunnel: Boolean = false,
     val enableFragment: Boolean = false,
     val fragmentLength: String = "16-32",
     val fragmentDelay: String = "2-10",
@@ -144,6 +146,7 @@ data class RuntimeOptions(
     val dnsOnly:Boolean=false,
     val fallbackDoh:String="",
     val probeMs:Long=6000L,
+    val probeSamples:Int=1,
     val masqueRequirePq: Boolean = false,
     val masqueAlwaysReconnect: Boolean = false,
     val tcpFastOpen: Boolean = false
@@ -202,12 +205,13 @@ data class WireGuardParams(
 data class TorConfig(
     /** Two-letter exit country, blank = Tor's own choice. Needs geoip. */
     val exitCountry: String = "",
-    val circuitMinutes:Int=10, val isolateDest:Boolean=false, val ipv6:Boolean=false
+    val circuitMinutes:Int=10, val isolateDest:Boolean=false, val ipv6:Boolean=false,
+    val isolatePort:Boolean=false, val avoidDisk:Boolean=false, val safeSocks:Boolean=false
 )
 
 /**
  * Aether engine options, only flags read in QW-AI-Code/Aether Profile.kt at
- * e8f06f243df0e93a8ef0b8720eaf0a696898c558: --masque/--wg/--gool/
+ * 01c5c93669977f81b589082f3c48169f2d15662d: --masque/--wg/--gool/
  * --gool-classic/--mim, --turbo/--balanced/--thorough/--stealth/--ironclad,
  * --noize <light|firewall|balanced|gfw|aggressive>, --fragment, --dns,
  * --bind, AETHER_MASQUE_HTTP2, -4/-6/--dual,
@@ -357,7 +361,8 @@ data class ProfileConfig(
     val chainProfileId: String? = null,
     // null honors the imported default, "" requests automatic selection.
     val psiphonRegion: String? = null,
-    val lastTestType:String?=null
+    val lastTestType:String?=null,
+    val routeOptions:RouteOptions?=null
 )
 
 interface VpnEngine {

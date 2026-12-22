@@ -5,6 +5,7 @@ import com.nightline.ng.engines.api.ProfileConfig
 import com.nightline.ng.engines.api.ProfileKind
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -32,8 +33,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Measurements only, no guessing: the country is the one already stored on the
- * profile (from an explicit lookup the user enabled) or "--", never a word in
+ * Never infer location from
  * the node name. Probes go to the user's own profile servers, the connectivity
  * URL the user configured, or endpoints the user typed; nothing here scans an
  * address range or tries other names.
@@ -59,7 +59,7 @@ object NodeAnalyzer {
 
     /** UDP-only or serverless (Tor/Aether) profiles: a TCP connect proves nothing. */
     fun isUdpOnly(profile: ProfileConfig): Boolean {
-        if (profile.rawConfig.startsWith("patt://")) return true
+        if (profile.rawConfig.startsWith("patt://") || profile.rawConfig.startsWith("public://")) return true
         if (profile.rawConfig.startsWith("nlclash://")) return runCatching {
             com.nightline.ng.engines.manager.ClashConfig.decode(profile.rawConfig)["type"]?.toString()?.trim(34.toChar()) in setOf("tuic","hysteria2","wireguard")
         }.getOrDefault(true)
@@ -171,28 +171,6 @@ object NodeAnalyzer {
         )
     }
 
-    data class RealDelayResult(val coldMs: Int, val warmMs: Int)
-
-    /**
-     * Two 204 requests on one client: cold (CONNECT+TLS+204) and warm (the
-     * second). AetherST reports only the warm number and accepts 200; keeping
-     * both apart, 204 only, is the blueprint correction.
-     */
-    suspend fun measureColdWarmRealDelay(
-        socksPort: Int = 10808,
-        url: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Long = 6000
-    ): RealDelayResult = withContext(Dispatchers.IO) {
-        val target = url.trim()
-        if (socksPort !in 1..65535 || !isHttpUrl(target)) return@withContext RealDelayResult(-1, -1)
-        val first = socks204Delay(socksPort,target,timeoutMs)
-        val next=if(first<=0 && target==DEFAULT_PROBE) SECOND_PROBE else target
-        RealDelayResult(first,socks204Delay(socksPort,next,timeoutMs))
-    }
-
-    // Online country is opt-in only: it sends an address to a third party.
-    private val countryCache = mutableMapOf<String, Pair<Long, String?>>()
-
     data class ExitLocation(val address: String, val countryCode: String)
 
     // Port numbers are reused across sessions. Never key an exit cache by port.
@@ -245,7 +223,7 @@ object NodeAnalyzer {
             val request = Request.Builder().url(url)
                 .header("Cache-Control", "no-cache, no-store")
                 .header("Connection", "close").build()
-            val call = socksClient(socksPort, 6000).newCall(request)
+            val call = socksClient(socksPort, 3500).newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
@@ -265,40 +243,6 @@ object NodeAnalyzer {
             })
         }
     }
-
-    /** Country of the server IP, which is not the exit country. Null unless [enabled]. */
-    suspend fun lookupServerCountryCode(profile: ProfileConfig, enabled: Boolean): String? =
-        withContext(Dispatchers.IO) {
-            if (!enabled) return@withContext null
-            val host = extractHostPort(profile)?.first ?: return@withContext null
-            val ip = runCatching { InetAddress.getByName(host).hostAddress }.getOrNull()
-                ?: return@withContext null
-            countryLookup("server:$ip", "https://ipwho.is/$ip", plainClient(4000))
-        }
-
-    private suspend fun countryLookup(key: String, url: String, client: OkHttpClient): String? =
-        withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            synchronized(countryCache) {
-                countryCache[key]?.let { (at, value) ->
-                    val ttl = if (value == null) 10L * 60_000L else 24L * 3_600_000L
-                    if (now - at < ttl) return@withContext value
-                }
-            }
-            val value = runCatching {
-                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val root = Json.parseToJsonElement(resp.peekBody(16_384L).string()) as? JsonObject
-                    val code = (root?.get("country_code") as? JsonPrimitive)?.content?.trim()?.uppercase()
-                    code?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
-                }
-            }.getOrNull()
-            synchronized(countryCache) {
-                if (countryCache.size >= 1024) countryCache.remove(countryCache.keys.first())
-                countryCache[key] = now to value
-            }
-            value
-        }
 
     data class DohCheckResult(val url: String, val ms: Int, val ok: Boolean)
 
@@ -469,14 +413,29 @@ object NodeAnalyzer {
     suspend fun measureRealHttp204Delay(
         socksPort: Int = 10808,
         url: String = "https://www.gstatic.com/generate_204",
-        timeoutMs: Long = 6000
+        timeoutMs: Long = 6000,
+        samples:Int = 1
     ): Int = withContext(Dispatchers.IO) {
-        if (socksPort !in 1..65535 || !isHttpUrl(url.trim())) -1
-        else {
-            val first=socks204Delay(socksPort,url.trim(),timeoutMs)
-            if(first<=0 && url.trim()==DEFAULT_PROBE)
-                socks204Delay(socksPort,SECOND_PROBE,timeoutMs) else first
+        if (socksPort !in 1..65535 || !isHttpUrl(url.trim())) return@withContext -1
+        var target=url.trim()
+        val times=mutableListOf<Int>()
+        repeat(samples.coerceIn(1,3)) { index ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            var ms=socks204Delay(socksPort,target,timeoutMs)
+            if(index==0 && ms<=0 && target==DEFAULT_PROBE) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                target=SECOND_PROBE
+                ms=socks204Delay(socksPort,target,timeoutMs)
+            }
+            times.add(ms)
         }
+        representativeDelay(times)
+    }
+
+    internal fun representativeDelay(values:List<Int>):Int {
+        val valid=values.filter { it>0 }.sorted()
+        if(valid.isEmpty() || values.size==3 && valid.size<2) return -1
+        return if(values.size<3) valid.first() else valid[valid.size/2]
     }
 
     /**
@@ -489,79 +448,8 @@ object NodeAnalyzer {
      * only an exact 204 counts. Core startup is never inside this number:
      * callers start the core and wait for its listener first.
      */
-    private fun socks204Delay(socksPort: Int, url: String, timeoutMs: Long): Int = runCatching {
-        val uri = URI(url)
-        val host = uri.host?.removeSurrounding("[","]") ?: return -1
-        val https = uri.scheme == "https"
-        val port = if (uri.port > 0) uri.port else if (https) 443 else 80
-        val hostBytes = host.toByteArray(Charsets.US_ASCII)
-        if (hostBytes.isEmpty() || hostBytes.size > 255) return -1
-        val deadline = System.nanoTime() + timeoutMs.coerceIn(500L, 30000L) * 1_000_000L
-        fun remainingMs(): Int = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
-        val start = System.nanoTime()
-        Socket().use { plain ->
-            plain.tcpNoDelay = true
-            plain.connect(InetSocketAddress("127.0.0.1", socksPort), remainingMs().coerceAtLeast(1))
-            plain.soTimeout = remainingMs().coerceAtLeast(1)
-            val out = plain.getOutputStream()
-            val input = plain.getInputStream()
-            fun readExact(n: Int): ByteArray {
-                val bytes = ByteArray(n); var got = 0
-                while (got < n) {
-                    if (remainingMs() <= 0) error("deadline")
-                    plain.soTimeout = remainingMs().coerceAtLeast(1)
-                    val read = input.read(bytes, got, n - got)
-                    if (read < 0) error("closed")
-                    got += read
-                }
-                return bytes
-            }
-            out.write(byteArrayOf(5, 1, 0)); out.flush()
-            val greeting = readExact(2)
-            if (greeting[0].toInt() != 5 || greeting[1].toInt() != 0) return -1
-            out.write(byteArrayOf(5, 1, 0, 3, hostBytes.size.toByte()))
-            out.write(hostBytes)
-            out.write(byteArrayOf((port shr 8).toByte(), port.toByte())); out.flush()
-            val head = readExact(4)
-            if (head[0].toInt() != 5 || head[1].toInt() != 0) return -1
-            val bound = when (head[3].toInt()) {
-                1 -> 4; 4 -> 16; 3 -> readExact(1)[0].toInt() and 0xFF; else -> return -1
-            }
-            readExact(bound + 2)
-            val socket: Socket = if (!https) plain else {
-                val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                    .createSocket(plain, host, port, true) as SSLSocket
-                tls.sslParameters = tls.sslParameters.apply {
-                    endpointIdentificationAlgorithm = "HTTPS"
-                }
-                tls.soTimeout = remainingMs().coerceAtLeast(1)
-                tls.startHandshake()
-                tls
-            }
-            val path = (uri.rawPath?.takeIf { it.isNotBlank() } ?: "/") +
-                (uri.rawQuery?.let { "?$it" } ?: "")
-            val hostHeader = (if (host.contains(':')) "[$host]" else host)+
-                (if(port==(if(https) 443 else 80)) "" else ":$port")
-            socket.soTimeout = remainingMs().coerceAtLeast(1)
-            socket.getOutputStream().apply {
-                write(("GET $path HTTP/1.1\r\nHost: $hostHeader\r\n" +
-                    "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
-                    .toByteArray(Charsets.US_ASCII))
-                flush()
-            }
-            val line = StringBuilder()
-            val stream = socket.getInputStream()
-            while (line.length < 256) {
-                if (remainingMs() <= 0) return -1
-                socket.soTimeout=remainingMs().coerceAtLeast(1)
-                val b = stream.read()
-                if (b < 0 || b == '\n'.code) break
-                if (b != '\r'.code) line.append(b.toChar())
-            }
-            val code = line.toString().split(' ').getOrNull(1)?.toIntOrNull()
-            if (code == 204) elapsedMs(start) else -1
-        }
-    }.getOrDefault(-1)
+    private fun socks204Delay(socksPort:Int,url:String,timeoutMs:Long) =
+        com.nightline.ng.engines.manager.TunnelProbe.socks204Delay(socksPort,url,timeoutMs)
 
     /**
      * Checks endpoints the user listed themselves ("host:port" or

@@ -23,7 +23,7 @@ texts, and not legal advice.
 | Chocolate4U/Iran-v2ray-rules | 202612160041 | GPL-3.0; upstream data sources keep their licences | geoip.dat, geosite.dat |
 | Chocolate4U/Iran-sing-box-rules | cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12 | GPL-3.0; upstream data sources keep their licences | .srs rule-sets |
 | guardianproject/tor-android + Tor | AAR `0.4.9.17` from Maven Central, SHA-1 checked; README at `8a79302e9b931e4545583d935dd71df1b0148941` | BSD-3-Clause; bundled libevent/OpenSSL/zlib/zstd notices still to complete before public distribution | only `libtor.so` extracted, not a Gradle dependency; direct Tor, no bridges |
-| QW-AI-Code/Aether | `e8f06f243df0e93a8ef0b8720eaf0a696898c558` | **AGPL-3.0-or-later** + its THIRD_PARTY_NOTICES; not relicensed under NightLineNG's GPL | separate executable built by upstream's own script, API 26+; distributing it carries AGPL source obligations |
+| QW-AI-Code/Aether | `01c5c93669977f81b589082f3c48169f2d15662d` | **AGPL-3.0-or-later** + its THIRD_PARTY_NOTICES; not relicensed under NightLineNG's GPL | separate executable built by upstream's own script, API 26+; distributing it carries AGPL source obligations |
 | xjasonlyu/tun2socks | `a28d36d0bc2f90e5c93dfb9b580354d28be9c8b1` | MIT | optional cgo/JNI bridge beside hev |
 | DB-IP IP to Country Lite | December 2026, published SHA-1 checked in CI | CC BY 4.0 — IP Geolocation by DB-IP (https://db-ip.com) | converted in CI to `assets/geoip/country.bin`, attribution in assets and Settings |
 | Vazirmatn, JetBrains Mono, Rye, Cinzel Decorative | upstream at CI time | SIL OFL-1.1 | fonts, OFL text in assets |
@@ -52,21 +52,25 @@ this file must not be read as complete.
 
 ## Additional runtime components in 1.4
 
-- [PattNG 2.4.6-P83](https://github.com/patterniha/PattNG/releases/tag/2.4.6-P83), [source](https://github.com/patterniha/PattNG/tree/e12b0bbcdad6b55f54fd4579a2e3700dab31308e). The build extracts the PattNG Aether executable, Psiphon CLI, Lyrebird and signed public server data. The two release digests are in tools/patt.json. Each component remains under its upstream terms. Preserve corresponding sources and applicable notices when distributing binaries.
-- [Concord](https://github.com/concord-net/concord/tree/62ba5f98e7de41dc517dc0166fa4b15f241a26c4) GPL-3.0-or-later, standalone process built by CI.
+- [PattNG 2.4.7-P84](https://github.com/patterniha/PattNG/releases/tag/2.4.7-P84), [source](https://github.com/patterniha/PattNG/tree/b9929a9146960b278a434e299a8b2765c51d6685). The build extracts the PattNG Aether executable, Psiphon CLI, Lyrebird and signed public server data. The two release digests are in tools/patt.json. Each component remains under its upstream terms. Preserve corresponding sources and applicable notices when distributing binaries.
+- [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) GPL-3.0-or-later, standalone process built by CI.
 - [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.9, Apache-2.0.
+
+- [Bridge Android](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7/native/free), GPL-3.0-or-later. The workflow builds native/free as a standalone program. See tools/android_public.sh and the notices in assets/licenses. The public services are independent of NightLineNG.
 
 ## Design references
 
-FlClash v0.9.6 (dc3f620), WhiteDNS/WhiteVPN (bd73289), kos19191/warp-scout-src (5170e18) and joycecurcirt539-dot/Mirrly-TG-Proxy (e633ee3).
+[Bridge for Android v0.6.1](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7) informed the connection health and recovery controls.
+
+FlClash v0.9.7 (d488ab6), WhiteDNS/WhiteVPN (bd73289), kos19191/warp-scout-src (ca34aa1) and joycecurcirt539-dot/Mirrly-TG-Proxy (d2103a0).
 
 Read for design only; no code copied into the product: 2dust/v2rayNG
-(GPL-3.0, `acffdd53f168905607303ba848f05f56648f1307`),
+(GPL-3.0, `57907cf354d9769200ed4717b4430d605abe0952`),
 DrAlanK/Alan-RIP-Dpi-Android (AGPL-3.0 + NOTICE conditions,
-`18bfc53ab80eb6d1596848912344d131f3b0de72`), CluvexStudio/ZedSecure
-(AGPL-3.0, `e8793030524ff5bbc71b11077b5baae928eecb48`),
+`f4524b5b189c9fffe2b603174ac60b98dd11839a`), CluvexStudio/ZedSecure
+(AGPL-3.0, `793d684596bb246901121d35a9e596e686637664`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
 [shirokhorshid](https://github.com/shirokhorshid/shirokhorshid-android/tree/2c719306c2340938cbafcb3dc59c8e03173bcf8c) and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
 The Psiphon Android library and the PattNG CLI are separate integration paths.
-The 1.5.0 preview (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
-v1.0.0 ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.
+The preview build (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
+previous ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.

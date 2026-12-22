@@ -201,6 +201,7 @@ private fun NightLineApp(
     val runningProfile by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
     val runningPort by NightLineVpnService.runningPort.collectAsStateWithLifecycle()
     val activeProfile = runningProfile ?: profiles.find { it.id == selectedId }
+    var shortcut by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var settingsPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -290,6 +291,7 @@ private fun NightLineApp(
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
                         onClick = {
+                            if(shortcut) { shortcut=false;settingsPage=SettingsPage.ROOT }
                             if(currentRoute==tab.route) {
                                 if(tab==MainTab.SETTINGS) settingsPage=SettingsPage.ROOT
                             } else navController.navigate(tab.route) {
@@ -383,6 +385,7 @@ private fun NightLineApp(
                         },
                         onConnectProfile = { profile, forceFragment -> connect(profile, forceFragment) },
                         onOpenEngine = { page ->
+                            shortcut=true
                             settingsPage = page
                             navController.navigate(MainTab.SETTINGS.route) { launchSingleTop = true }
                         },
@@ -395,6 +398,7 @@ private fun NightLineApp(
                         settings = settings,
                         profiles = profiles,
                         selectedProfileId = selectedId,
+                        onStartTest = { node -> store.selectProfile(node.id); connect(node,false) },
                         engineManager = engineManager
                     )
                 }
@@ -408,7 +412,13 @@ private fun NightLineApp(
                 composable(MainTab.SETTINGS.route) {
                     SettingsScreen(
                         initialPage = settingsPage,
-                        onPage = { settingsPage=it },
+                        onPage = { target ->
+                            settingsPage=target
+                            if(shortcut && target==SettingsPage.ROOT) {
+                                shortcut=false
+                                navController.popBackStack()
+                            }
+                        },
                         store = store,
                         settings = settings,
                         connectionState = connState,

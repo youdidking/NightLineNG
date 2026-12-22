@@ -66,6 +66,12 @@ import com.nightline.ng.engines.api.ProfileConfig
 import com.nightline.ng.engines.manager.MultiCoreEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import com.nightline.ng.network.vpn.NightLineVpnService
+import com.nightline.ng.engines.api.ConnectionState
+import com.nightline.ng.engines.api.EngineType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -85,7 +91,8 @@ fun NodesScreen(
     settings: AppSettings,
     profiles: List<ProfileConfig>,
     selectedProfileId: String?,
-    engineManager: MultiCoreEngineManager
+    engineManager: MultiCoreEngineManager,
+    onStartTest:((ProfileConfig)->Unit)?=null
 ) {
     val isFa = settings.isPersian
     val clipboard = LocalClipboardManager.current
@@ -176,15 +183,14 @@ fun NodesScreen(
     val counts = remember(profiles) { profiles.groupingBy { groupKey(it) }.eachCount() }
     val groups = remember(counts) { counts.keys.sorted() }
     val activeGroup = group?.takeIf { it in groups }
-    val visible = remember(profiles, activeGroup, query, sortMode,pinnedOnly,failedOnly) {
+    val visible = remember(profiles, activeGroup, query, sortMode,pinnedOnly,failedOnly,isFa) {
         val q = query.trim().lowercase()
         val filtered = profiles.filter { profile ->
             (!pinnedOnly || profile.pinned) && (!failedOnly || profile.lastPingMs == -1) &&
                 (activeGroup == null || groupKey(profile) == activeGroup) &&
                 (q.isEmpty() || profile.name.lowercase().contains(q) ||
                     groupKey(profile).lowercase().contains(q) ||
-                    nodeDescriptor(profile).lowercase().contains(q) ||
-                    profileBadge(profile).lowercase().contains(q))
+                    nodeDescriptor(profile,isFa).lowercase().contains(q))
         }
         when (sortMode) {
             "NAME" -> filtered.sortedWith(
@@ -236,11 +242,59 @@ fun NodesScreen(
         }
     }
 
+    val liveNode by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
+    val state by NightLineVpnService.serviceState.collectAsStateWithLifecycle()
+    fun live(p:ProfileConfig)=NightLineVpnService.serviceState.value==ConnectionState.CONNECTED &&
+        NightLineVpnService.runningProfile.value?.let { node -> node.id==p.id && node.rawConfig==p.rawConfig &&
+            node.chainProfileId==p.chainProfileId && node.routeOptions==p.routeOptions && node.aether==p.aether && node.tor==p.tor }==true && p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
+    fun canStart(p:ProfileConfig)=onStartTest!=null && state in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR) &&
+        p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
+    fun testTunnel(p:ProfileConfig,start:Boolean) {
+        if(busy || (start && !canStart(p))) return
+        busy=true
+        testJob=scope.launch {
+            try {
+                if(start) {
+                    banner=L(isFa,"اتصال برای تست؛ بعد از تست متصل می‌مانید","Connecting for a test. The connection will stay on.")
+                    onStartTest?.invoke(p)
+                    val ready=withTimeoutOrNull(370_000L) {
+                        var seen=false
+                        val began=android.os.SystemClock.elapsedRealtime()
+                        while(!live(p)) {
+                            if(state==ConnectionState.CONNECTING || state==ConnectionState.VERIFYING_DATAPATH) seen=true
+                            if(seen && state in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR)) return@withTimeoutOrNull false
+                            if(!seen && android.os.SystemClock.elapsedRealtime()-began>30000L) return@withTimeoutOrNull false
+                            if(state==ConnectionState.CONNECTED && !live(p)) return@withTimeoutOrNull false
+                            delay(200)
+                        }
+                        true
+                    }
+                    if(ready!=true) { banner=L(isFa,"اتصال برقرار نشد","Connection did not start");return@launch }
+                }
+                val since=NightLineVpnService.connectedSince.value
+                val count=NightLineVpnService.recoveryCount.value
+                val port=NightLineVpnService.runningPort.value
+                if(port==null || !live(p)) { banner=null;return@launch }
+                banner=L(isFa,"سنجش از تونل فعال","Testing active tunnel")
+                val opts=store.settings.value.toRuntimeOptions()
+                val ms=NodeAnalyzer.measureRealHttp204Delay(port,opts.realDelayUrl,opts.probeMs,opts.probeSamples)
+                if(!live(p) || since!=NightLineVpnService.connectedSince.value || count!=NightLineVpnService.recoveryCount.value) {
+                    banner=L(isFa,"مسیر عوض شد؛ نتیجه ذخیره نشد","Route changed. Result discarded.")
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { store.saveBatch(listOf(p),mapOf(p.id to ms),"HTTP") }
+                banner=if(ms>0) "HTTP 204 · $ms ms" else L(isFa,"پاسخ ۲۰۴ دریافت نشد","No 204 response")
+            } finally { busy=false }
+        }
+    }
+
     fun realTest(source:List<ProfileConfig> = targetsInView) {
         if(busy) return
-        val queue = source.filter { !isUntestableRawJson(it) && it.chainProfileId == null }
+        val queue = source.filter { !isUntestableRawJson(it) && it.chainProfileId == null && !live(it) && it.rawConfig!="nightline:dns" }
+        val running=source.firstOrNull { live(it) }
+        if(queue.isEmpty() && running!=null) { testTunnel(running,false); return }
         if (queue.isEmpty()) {
-            banner = L(isFa, "نود قابل تست نیست.", "No node here can be tested.")
+            banner = L(isFa, "برای تست از منوی نود، «اتصال و تست» را بزنید. تونل مستقیم و حالت فقط DNS تست HTTP ندارند.", "Use Connect & test in the node menu. Direct tunnels and DNS-only have no HTTP test.")
             return
         }
         busy = true
@@ -250,8 +304,23 @@ fun NodesScreen(
                 var completed=0
                 var passed=0
                 var best:Int?=null
+                if(running!=null) {
+                    val port=NightLineVpnService.runningPort.value
+                    val epoch=NightLineVpnService.connectedSince.value
+                    val recovery=NightLineVpnService.recoveryCount.value
+                    if(port!=null) {
+                        val opts=store.settings.value.toRuntimeOptions()
+                        val ms=NodeAnalyzer.measureRealHttp204Delay(port,opts.realDelayUrl,opts.probeMs,opts.probeSamples)
+                        if(live(running) && epoch==NightLineVpnService.connectedSince.value && recovery==NightLineVpnService.recoveryCount.value) {
+                            withContext(Dispatchers.IO) { store.saveBatch(listOf(running),mapOf(running.id to ms)) }
+                            completed++
+                            if(ms>0) { passed++;best=ms }
+                        }
+                    }
+                }
+                val total=queue.size+completed
                 for(targets in queue.chunked(REAL_BATCH_LIMIT)) {
-                    banner="HTTP 204 · $completed / ${queue.size}"
+                    banner="HTTP 204 · $completed / $total"
                     val current = store.settings.value
                     val base = withContext(Dispatchers.IO) {
                         findFreeTestPortBlock(targets.size, current.socksPort)
@@ -267,7 +336,7 @@ fun NodesScreen(
                             firstPort = base,
                             concurrency = testWorkers(context,current.probeWorkers.coerceIn(1,4)),
                             probe = { _, port ->
-                                NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl,options.probeMs)
+                                NodeAnalyzer.measureRealHttp204Delay(port, options.realDelayUrl,options.probeMs,options.probeSamples)
                             }
                         )
                         withContext(Dispatchers.IO) { store.saveBatch(targets, results) }
@@ -288,6 +357,10 @@ fun NodesScreen(
 
     fun autoSelect() {
         if(busy) return
+        if(targetsInView.none { !isUntestableRawJson(it) && it.chainProfileId==null && it.rawConfig!="nightline:dns" }) {
+            realTest()
+            return
+        }
         autoCancel.set(false)
         busy = true
         autoRunning = true
@@ -296,7 +369,7 @@ fun NodesScreen(
                 val outcome = runAutoSelect(
                     store = store,
                     engineManager = engineManager,
-                    profiles = targetsInView,
+                    profiles = targetsInView.filter { it.rawConfig!="nightline:dns" },
                     shouldCancel = { autoCancel.get() },
                     onProgress = { done, total ->
                         banner = L(isFa, "تست واقعی $done از $total…", "Real delay $done of $total…")
@@ -497,7 +570,7 @@ fun NodesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if(multi) androidx.compose.material3.Checkbox(profile.id in batch,{ toggle(profile.id) })
-                            else CountryBadge(profileBadge(profile))
+
                             Column(modifier = Modifier.weight(1f).padding(end = NL.space8)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -553,8 +626,13 @@ fun NodesScreen(
                             if(!multi) OverflowMenu(
                                 description = profile.label,
                                 entries = listOf(
-                                    MenuEntry("TCP",enabled=!busy && !NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null) { tcpTest(listOf(profile)) },
-                                    MenuEntry("HTTP 204",enabled=!busy && !isUntestableRawJson(profile) && profile.chainProfileId==null) { realTest(listOf(profile)) },
+                                    if(state==ConnectionState.CONNECTED && liveNode?.id==profile.id && live(profile)) MenuEntry(L(isFa,"پینگ تونل فعال","Test active tunnel"),enabled=!busy) { testTunnel(profile,false) }
+                                    else if(!isUntestableRawJson(profile) && profile.chainProfileId==null && profile.rawConfig!="nightline:dns")
+                                        MenuEntry("HTTP 204",enabled=!busy) { realTest(listOf(profile)) }
+                                    else if(canStart(profile)) MenuEntry(L(isFa,"اتصال و تست (اتصال حفظ می‌شود)","Connect & test (stay connected)"),enabled=!busy) { testTunnel(profile,true) }
+                                    else MenuEntry(L(isFa,"تست HTTP در دسترس نیست","HTTP test unavailable"),enabled=false) {},
+                                    if(!NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null && remember(profile) { NodeAnalyzer.extractHostPort(profile)!=null })
+                                        MenuEntry("TCP",enabled=!busy) { tcpTest(listOf(profile)) } else null,
                                     MenuEntry(L(isFa,"کپی در گروه","Copy to group")) { copyIds=setOf(profile.id) },
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")

@@ -454,7 +454,7 @@ internal fun EndpointSettings(
                                         val options = current.toRuntimeOptions()
                                         val delay = if (port == null) -1 else {
                                             engineManager.testProfile(candidate, options, port) { testPort ->
-                                                NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs)
+                                                NodeAnalyzer.measureRealHttp204Delay(testPort, options.realDelayUrl,options.probeMs,options.probeSamples)
                                             }
                                         }
                                         if (delay > 0) {
@@ -550,20 +550,22 @@ private fun ProfileOptionField(
 }
 
 @Composable
-internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
+internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aetherOnly:Boolean=false) {
     val isFa = settings.isPersian
-    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("tor") }
+    var section by androidx.compose.runtime.saveable.rememberSaveable(aetherOnly) { mutableStateOf(if(aetherOnly) "aether" else "tor") }
     val modes=buildList {
         add("tor" to "Tor")
         if(Build.VERSION.SDK_INT>=29) add("bridge" to L(isFa,"پل‌های Tor","Tor bridges"))
-        add("aether" to "Aether")
     }
-    ChoiceChips(modes,section) { section=it }
+    if(!aetherOnly && modes.size>1) ChoiceChips(modes,section) { section=it }
     if(section=="bridge") { ManagedProfiles(store,isFa,"tor"); return }
     val profiles by store.profiles.collectAsState()
     var exitCountry by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("10") }
     var isolated by remember { mutableStateOf(false) }
+    var isolatePort by remember { mutableStateOf(false) }
+    var avoidDisk by remember { mutableStateOf(false) }
+    var safeSocks by remember { mutableStateOf(false) }
     var v6 by remember { mutableStateOf(false) }
     var protocol by remember { mutableStateOf("MASQUE") }
     var scan by remember { mutableStateOf("BALANCED") }
@@ -585,7 +587,10 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
         CountryMenu(isFa,exitCountry) { exitCountry=it; message=null }
         Text(L(isFa,"عمر مدار، دقیقه","Circuit lifetime, minutes"))
         ChoiceChips(listOf("5","10","20","30").map { it to it },minutes) { minutes=it }
-        FilterChip(isolated,{ isolated=!isolated },label={Text("IsolateDestAddr")})
+        SettingSwitch(title=L(isFa,"مدار جدا برای هر مقصد","Separate circuit per address"),checked=isolated,onCheckedChange={isolated=it})
+        SettingSwitch(title=L(isFa,"مدار جدا برای هر پورت","Separate circuit per port"),checked=isolatePort,onCheckedChange={isolatePort=it})
+        SettingSwitch(title=L(isFa,"کاهش نوشتن روی حافظه","Reduce disk writes"),checked=avoidDisk,onCheckedChange={avoidDisk=it})
+        SettingSwitch(title=L(isFa,"رد درخواست‌های SOCKS با DNS محلی","Reject SOCKS requests with local DNS"),checked=safeSocks,onCheckedChange={safeSocks=it})
         FilterChip(v6,{ v6=!v6 },label={Text("IPv6")})
         Spacer(modifier = Modifier.height(NL.space8))
         Button(
@@ -594,18 +599,18 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
                 if (cc.isNotEmpty() && (cc.uppercase() !in java.util.Locale.getISOCountries() && cc != "xk")) {
                     message = L(isFa, "کشور باید دو حرف باشد.", "The country must be two letters.")
                 } else {
-                    val opts=TorConfig(cc,minutes.toInt(),isolated,v6)
+                    val opts=TorConfig(cc,minutes.toInt(),isolated,v6,isolatePort,avoidDisk,safeSocks)
                     val prior=profiles.find { it.kind==ProfileKind.TOR && it.tor==opts }
                     val id=prior?.id ?: UUID.randomUUID().toString()
                     if(prior==null) store.addProfile(
                         ProfileConfig(
                             id = id,
-                            name = "Tor · ${cc.ifEmpty { "Auto" }.uppercase()} · ${minutes}m"+(if(isolated) " · ISO" else "")+(if(v6) " · IPv6" else ""),
+                            name = prior?.name ?: nextConfigName(profiles,isFa),
                             group = "Tor",
                             kind = ProfileKind.TOR,
                             preferredEngine = EngineType.TOR,
                             rawConfig = "tor://direct" + if (cc.isEmpty()) "" else "?exit=$cc",
-                            tor = TorConfig(cc,minutes.toInt(),isolated,v6)
+                            tor = TorConfig(cc,minutes.toInt(),isolated,v6,isolatePort,avoidDisk,safeSocks)
                         )
                     )
                     store.selectProfile(id)
@@ -614,7 +619,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) { Text(L(isFa, "ساخت پروفایل Tor", "Create a Tor profile")) }
-        profiles.filter { it.kind == ProfileKind.TOR }.forEach { node -> OutlinedButton(onClick={store.selectProfile(node.id)}) { Text(node.label) } }
+        profiles.filter { it.kind == ProfileKind.TOR }.forEach { node -> OutlinedButton(onClick={store.selectProfile(node.id)}) { Text(node.label+" · "+(node.tor?.exitCountry?.uppercase()?.ifEmpty { "Auto" } ?: "Auto")+" · "+(node.tor?.circuitMinutes ?: 10)+"m") } }
     }
     if(section=="aether") NLCard(title = "Aether") {
         Spacer(modifier = Modifier.height(NL.space8))
@@ -778,21 +783,22 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings) {
 // load JNI libraries or start a subprocess in the application process.
 internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
     val components = listOf(
-        Triple("Xray", "libxray.so", "ea4ba94"),
-        Triple("sing-box", "libsingbox.so", "c56f922"),
-        Triple("MASQUE · usque", "libusque.so", "5.0.0"),
-        Triple("Tor", "libtor.so", "0.4.9.17"),
-        Triple("Aether", "libaether.so", "e8f06f2"),
-        Triple("Aether", "libpatt.so", "P83"),
-        Triple("Concord", "libconcord.so", "62ba5f98"),
-        Triple("Lyrebird","liblyrebird.so","P83"),
-        Triple("Psiphon CLI","libpsiphon-tunnel-core.so","P83"),
-        Triple("Psiphon", "libgojni.so", "2.0.44"),
-        Triple("AmneziaWG", "libnightline-awg.so", "1015ffb"),
-        Triple("hev", "libhev-socks5-tunnel.so", "74a76b9"),
-        Triple("tun2socks", "libnightline-tun2socks.so", "a28d36d")
+        "Xray" to "libxray.so",
+        "sing-box" to "libsingbox.so",
+        "MASQUE · usque" to "libusque.so",
+        "Tor" to "libtor.so",
+        "Aether" to "libaether.so",
+        "WARP" to "libpatt.so",
+        "Bridge" to "libfree.so",
+        "Concord" to "libconcord.so",
+        "Lyrebird" to "liblyrebird.so",
+        "Psiphon CLI" to "libpsiphon-tunnel-core.so",
+        "Psiphon" to "libgojni.so",
+        "AmneziaWG" to "libnightline-awg.so",
+        "hev" to "libhev-socks5-tunnel.so",
+        "tun2socks" to "libnightline-tun2socks.so"
     )
-    return components.map { (title, file, revision) ->
+    return components.map { (title, file) ->
         val installed = !nativeDir.isNullOrBlank() && runCatching {
             File(nativeDir, file).let { binary ->
                 binary.isFile && binary.length() >= 52L && binary.inputStream().use { input ->
@@ -800,7 +806,7 @@ internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
                 }
             }
         }.getOrDefault(false)
-        "$title · " + if (installed) revision else L(fa, "در دسترس نیست", "Unavailable")
+        "$title · " + if (installed) L(fa,"موجود","Installed") else L(fa, "در دسترس نیست", "Unavailable")
     }
 }
 
@@ -813,7 +819,7 @@ internal fun EngineSettings(settings: AppSettings) {
         lines = withContext(Dispatchers.IO) { bundledCoreInfo(nativeDir, isFa) }
     }
     NLCard(title = L(isFa, "هسته‌های داخلی", "Bundled cores")) {
-        Text(L(isFa, "نسخه یا شناسهٔ ساخت، بدون اجرای هسته", "Bundled version or revision, checked without starting cores"),
+        Text(L(isFa, "بررسی فایل‌های نصب‌شده", "Installed files"),
             style = MaterialTheme.typography.bodySmall)
         val current = lines
         if (current == null) {
@@ -846,37 +852,6 @@ internal fun AboutSettings(settings: AppSettings) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(NL.space8))
-    }
-
-    NLCard(title = L(isFa, "مجوزها", "Licences")) {
-        val credits = listOf(
-            "Psiphon-Labs/psiphon-tunnel-core · GPL-3.0",
-            "MatsuriDayo/NekoBoxForAndroid · GPL-3.0",
-            "XTLS/Xray-core · MPL-2.0",
-            "SagerNet/sing-box · GPL-3.0-or-later",
-            "Diniboy1123/usque · MIT",
-            "heiher/hev-socks5-tunnel · MIT",
-            "Chocolate4U/Iran-v2ray-rules · GPL-3.0",
-            "Chocolate4U/Iran-sing-box-rules · GPL-3.0",
-            "IP Geolocation by DB-IP (https://db-ip.com) · DB-IP Lite · CC BY 4.0",
-            "2dust/v2rayNG · GPL-3.0",
-            "concord-net/Concord · GPL-3.0+",
-            "concord-net/FlClash 0.9.6 · WhiteDNS/WhiteVPN",
-            "SnakeYAML Engine · Apache-2.0",
-            "CluvexStudio/ZedSecure · AGPL-3.0",
-            "shirokhorshid/shirokhorshid-android · GPL-3.0",
-            "kos19191/warp-scout-src · MIT",
-            "joycecurcirt539-dot/Mirrly-TG-Proxy",
-            "QW-AI-Code/Aether · AGPL-3.0-or-later",
-            "guardianproject/tor-android + tor · BSD-3-Clause",
-            "xjasonlyu/tun2socks · MIT",
-            "DrAlanK/Alan-RIP-Dpi-Android · AGPL-3.0 + NOTICE",
-            "amnezia-vpn/amneziawg-go · MIT",
-            "JourneyApps zxing-android-embedded · Apache-2.0",
-            "youdidking/NightLine panel · Non-Commercial, attribution in assets/licenses/nightline",
-            "lipis/flag-icons · MIT",
-            "Vazirmatn · JetBrains Mono · Rye · Cinzel Decorative · SIL OFL-1.1"
-        )
-        credits.forEach { line -> Text(line, style = MonoSmallStyle, modifier = Modifier.padding(vertical = 2.dp)) }
+        Text(L(isFa,"مدیریت پروکسی‌ها، اشتراک‌ها و اتصال VPN در اندروید","Manage proxies, subscriptions and VPN connections on Android."))
     }
 }

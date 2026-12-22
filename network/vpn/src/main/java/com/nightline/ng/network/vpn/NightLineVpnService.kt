@@ -27,6 +27,7 @@ import hev.htproxy.TProxyService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -160,6 +161,8 @@ abstract class NightLineVpnService : VpnService() {
         val uplinkHistory: StateFlow<List<Long>> = _uplinkHistory.asStateFlow()
 
         /** elapsedRealtime when the current session reached CONNECTED, or null. */
+        private val _pathDelay = MutableStateFlow<Int?>(null)
+        val pathDelay = _pathDelay.asStateFlow()
         private val _recoveryCount = MutableStateFlow(0L)
         val recoveryCount = _recoveryCount.asStateFlow()
         private val _connectedSince = MutableStateFlow<Long?>(null)
@@ -375,7 +378,7 @@ abstract class NightLineVpnService : VpnService() {
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
-        val tcpOnly = profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
+        val tcpOnly = com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
         val useTun2Socks = options.tunBridge == "TUN2SOCKS"
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
@@ -858,7 +861,11 @@ abstract class NightLineVpnService : VpnService() {
         watchdogJob?.cancel()
         watchdogJob = serviceScope.launch {
             val changes = com.nightline.ng.engines.api.NetworkChange()
-            val connectivity = if (options.reconnectOnChange)
+            val monitor=options.monitorTunnel && profile.rawConfig!="nightline:dns"
+            val health=com.nightline.ng.engines.api.PathHealth()
+            var nextProbe=SystemClock.elapsedRealtime()+6000L
+            var probe:kotlinx.coroutines.Deferred<Int>?=null
+            val connectivity = if (options.reconnectOnChange || monitor)
                 getSystemService(android.net.ConnectivityManager::class.java) else null
             fun upstream(): Long? = runCatching {
                 val manager = connectivity ?: return@runCatching null
@@ -889,8 +896,35 @@ abstract class NightLineVpnService : VpnService() {
                     requestFailure(gen, mode, "The tun2socks bridge stopped; the session was ended instead of left connected over a dead tunnel.")
                     break
                 }
-                val handover = connectivity != null && changes.accept(upstream())
-                if (!handover && engineManager.isSessionAlive()) continue
+                val handover = options.reconnectOnChange && changes.accept(upstream())
+                if (!handover && engineManager.isSessionAlive()) {
+                    if(!monitor) continue
+                    val now=SystemClock.elapsedRealtime()
+                    val pending=probe
+                    if(pending==null) {
+                        if(now>=nextProbe) {
+                            nextProbe=now+30_000L
+                            probe=async {
+                                fun check(host:String) = com.nightline.ng.engines.manager.TunnelProbe.socks204Delay(
+                                    options.socksPort,"https://$host/generate_204",6000L)
+                                val first=check("www.gstatic.com")
+                                if(first>0 || !isActive) first else check("cp.cloudflare.com")
+                            }
+                        }
+                        continue
+                    }
+                    if(!pending.isCompleted) continue
+                    val result=pending.await()
+                    probe=null
+                    if(gen!=generation.get() || !isActive) break
+                    _pathDelay.value=result
+                    if(!health.observe(result,upstream()!=null,now)) continue
+                    LogBus.log("VpnService","Repeated tunnel checks failed. Restarting the active route.","WARN")
+                }
+                probe?.cancel()
+                probe=null
+                _pathDelay.value=null
+                nextProbe=SystemClock.elapsedRealtime()+30_000L
                 // Reflect downtime instead of claiming that the session is connected.
                 // The restart is a session transition like any other: under
                 // the mutex, so a stop cannot clean up halfway through it.
@@ -986,6 +1020,7 @@ abstract class NightLineVpnService : VpnService() {
         _runningProfile.value = null
         _runningPort.value = null
         _trafficStats.value = TrafficStats()
+        _pathDelay.value = null
         _connectedSince.value = null
         _downlinkHistory.value = List(HISTORY_SIZE) { 0L }
         _uplinkHistory.value = List(HISTORY_SIZE) { 0L }
@@ -1061,6 +1096,7 @@ abstract class NightLineVpnService : VpnService() {
         _downlinkHistory.value = List(HISTORY_SIZE) { 0L }
         _uplinkHistory.value = List(HISTORY_SIZE) { 0L }
         _sessionMode.value = null
+        _pathDelay.value = null
         _connectedSince.value = null
         _trafficStats.value = TrafficStats()
         if (_serviceState.value != ConnectionState.ERROR) _serviceState.value = ConnectionState.DISCONNECTED

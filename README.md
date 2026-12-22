@@ -9,32 +9,33 @@
 
 <div dir="rtl">
 
-## نایت‌لاین
+## نایت‌لاین ۱.۰.۰
 
-یک برنامهٔ متن‌باز برای مدیریت اتصال VPN و پروکسی در اندروید. سرورهای خود را با کد QR، لینک اشتراک یا فایل اضافه کنید، تأخیر مسیرها را بسنجید و میزان مصرف اینترنت را لحظه‌به‌لحظه ببینید.
-
-- نمودار زندهٔ دریافت و ارسال و نمایش اختیاری IP خروجی
-- پرچم‌های آفلاین، شش تم و امکان کاهش حرکت
-- انتخاب برنامه‌ها، تنظیم DNS و اتصال مجدد هنگام جابه‌جایی بین شبکه‌ها
-- گروه و زنجیرهٔ Xray، بکاپ رمزگذاری‌شدهٔ WebDAV و اتصال سیستمی IKEv2 در اندروید ۱۱ به بالا
+نایت‌لاین یک کلاینت متن‌باز برای مدیریت VPN و پروکسی در اندروید است. اشتراک‌ها و سرورهایتان را یک‌جا نگه دارید، مسیرها را روی شبکهٔ خودتان مقایسه کنید و مشخص کنید کدام برنامه‌ها از تونل عبور کنند.
 
 ### شروع سریع
 
-۱. در **نودها** لینک، QR یا فایل خود را وارد کنید. برای Clash، نودهای سازگار از بخش `proxies` خوانده می‌شوند. گروه‌های مسیریابی و قوانین فایل وارد نمی‌شوند.
+۱. از **نودها ← +** لینک، QR یا فایل وارد کنید. برای استفاده از اتصال‌های داخلی، روش دلخواهتان را از صفحهٔ خانه انتخاب کنید.
 
-۲. در منوی **ابزار نودها** انتخاب چندتایی را فعال کنید. می‌توانید نودهای منتخب را در گروه محلی کپی کنید یا تست بگیرید. TCP زمان اتصال به سرور را نشان می‌دهد. HTTP 204 مسیر عبور ترافیک را هم بررسی می‌کند. برای سایفون، Tor و Aether بعد از اتصال از خانه تست بگیرید.
+۲. روی نود بزنید و از **خانه** متصل شوید. زیر نام هر کانفیگ، هسته، روش و پورت را می‌بینید. برای نمونه، `Aether · WG · 443` یک مسیر WireGuard روی پورت ۴۴۳ است.
 
-۳. از **خانه** حالت VPN یا پروکسی را انتخاب کنید. در حالت پروکسی می‌توانید SOCKS محلی را در تلگرام باز کنید. دکمهٔ «فقط DNS» درخواست‌های DNS سیستم را به DoH می‌فرستد. ترافیک دیگر مستقیم می‌ماند. برنامه‌هایی که DNS اختصاصی دارند ممکن است از این مسیر استفاده نکنند.
+۳. برای دیدن **IP و پرچم کشور خروجی** روی «نمایش» بزنید. این اطلاعات از داخل تونل دریافت می‌شوند. در اتصال مستقیم AmneziaWG این استعلام در دسترس نیست.
 
-### اتصال بدون وارد کردن لینک
+### امکانات
 
-- **سایفون** در تنظیمات، کشور و روش را انتخاب کنید و «ذخیره و انتخاب» را بزنید. اتصال داخلی روی اندروید ۱۰ به بالا فایل JSON نمی‌خواهد.
-- **Tor** در تنظیمات Tor و Aether، کشور، عمر مدار و جداسازی مقصد را انتخاب کنید. تنظیم پل در کارت «پل‌های Tor» قرار دارد.
-- **WARP** در MASQUE، پروتکل را انتخاب و پس از پذیرش شرایط، کلید را ثبت کنید. کشور خودکار برای شروع مناسب است. ثبت کلید و پذیرش منطقه به شبکه و سرویس وابسته‌اند.
+- **خانه** · وضعیت و پیشرفت اتصال، نمودار زندهٔ ترافیک و پینگ مسیر فعال
+- **نودها** · انتخاب گروهی با نگه‌داشتن انگشت، سنجاق، مرتب‌سازی، جست‌وجو و حذف موارد تکراری
+- **اتصال** · Xray، sing-box، WireGuard، AmneziaWG، WARP، MASQUE، سایفون، Tor و وارد کردن نودهای سازگار Clash
+- **مسیریابی** · انتخاب برنامه‌ها، قواعد دامنه و IP، تنظیم DNS و زنجیرهٔ پروکسی
+- **شخصی‌سازی** · شش تم، رابط فارسی و انگلیسی، کاهش حرکت و پشتیبان‌گیری رمزگذاری‌شده با WebDAV
 
-برای انتخاب نود روی آن بزنید. برای انتخاب چند مورد، انگشتتان را روی نود نگه دارید. زیر نام هر نود مشخصات اتصال مثل `Aether · WG · 443` نمایش داده می‌شود. «خودکار» یعنی هسته هنگام اتصال انتخاب می‌کند. درصد کلی اتصال تخمینی است. در حالت Tor، اگر هسته پیشرفت راه‌اندازی را گزارش کند، درصد آن جداگانه نمایش داده می‌شود.
+### انتخاب مسیر
 
-پرچم کنار نود از نشانی سرور و پایگاه DB-IP به دست می‌آید. برای نام‌های دامنه، تبدیل نام به IP ممکن است به DNS نیاز داشته باشد. برای دیدن **IP خروجی** پس از اتصال روی «نمایش» بزنید. درخواست از داخل تونل ارسال می‌شود. در صورت پاسخ‌نگرفتن، سرویس دوم به‌طور خودکار بررسی می‌شود. در تونل مستقیم AmneziaWG این استعلام در دسترس نیست.
+تست **TCP** زمان برقراری ارتباط با سرور را می‌سنجد. تست **HTTP 204** درخواست را از مسیر پروکسی عبور می‌دهد. برای مسیرهایی مثل سایفون و Tor از «اتصال و تست» استفاده کنید. در تنظیمات می‌توانید تعداد نمونه‌ها، مهلت تست و بازیابی خودکار تونل را انتخاب کنید.
+
+برای تنظیم دستی پل‌های Tor، مقصد WARP یا نام سرور MASQUE، بخش پیشرفتهٔ همان روش را باز کنید. گزینه‌های در دسترس به نسخهٔ اندروید و پروتکل انتخابی بستگی دارند.
+
+### نمای برنامه
 
 </div>
 
@@ -71,10 +72,17 @@
 
 <p align="center">Open-source VPN and proxy client for Android · <a href="THIRD_PARTY_NOTICES.md">Credits &amp; licenses</a></p>
 
-### ساخت با GitHub Actions
+<div dir="rtl">
 
-فایل‌ها را در ریشهٔ مخزن قرار دهید و پوشهٔ `.github` را نگه دارید. از تب **Actions**، گردش کار **Build & Release NightLineNG** و سپس **Run workflow** را انتخاب کنید. حالت `preview` برای آزمایش است و در هر اجرا کلید موقت جدید می‌سازد. برای به‌روزرسانی روی نسخهٔ نصب‌شده، امضای ثابت لازم است. خروجی‌های ARM64 و ARMv7 را از **Artifacts** همان اجرا بگیرید.
+### دریافت و ساخت
 
-### Credits
+از [انتشارها](https://github.com/youdidking/NightLineNG/releases) فایل **ARM64** را برای گوشی‌های ۶۴ بیتی یا **ARMv7** را برای گوشی‌های ۳۲ بیتی بگیرید. برای ساخت از سورس، در بخش **Actions** گردش کار **Build & Release NightLineNG** را اجرا کنید و خروجی‌ها را از **Artifacts** بگیرید.
 
-[شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+</div>
+
+<details>
+<summary>Credits</summary>
+
+[v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android/releases/tag/v0.6.1) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+
+</details>

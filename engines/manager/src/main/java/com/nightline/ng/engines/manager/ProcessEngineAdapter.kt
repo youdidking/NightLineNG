@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +105,7 @@ class ProcessEngineAdapter(
         if (type == EngineType.AMNEZIAWG || type == EngineType.PSIPHON) {
             return "In-process library, not an executable (${type.binaryName})"
         }
-        if(type == EngineType.PATT || type == EngineType.CONCORD) return type.displayName
+        if(type == EngineType.PUBLIC || type == EngineType.PATT || type == EngineType.CONCORD) return type.displayName
         cachedVersion?.let { return it }
         val bin = binaryFile()
         if (!bin.exists()) return "Not bundled (${type.binaryName})"
@@ -112,7 +113,7 @@ class ProcessEngineAdapter(
 
         // Aether is never probed for a version: with no flags it prompts,
         // and no --version contract was verified at the pinned commit.
-        if (type == EngineType.AETHER) return "Installed (Aether, QW-AI-Code e8f06f2, version not probed)"
+        if (type == EngineType.AETHER) return "Aether"
         val args = if (type == EngineType.TOR) listOf("--version") else listOf("version")
         val line = runCatching { runForFirstLine(bin, args) }.getOrNull()
         val version = line?.takeIf { it.isNotBlank() }
@@ -235,8 +236,18 @@ class ProcessEngineAdapter(
         var pattCommand = emptyList<String>()
         val compiledConfig = runCatching {
             when (type) {
+                EngineType.PUBLIC -> {
+                    val network=requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig))
+                    val folder=File(context.noBackupFilesDir,"public-${network.provider}").apply { mkdirs() }
+                    pattCommand=listOf(bin.absolutePath)+network.args(socksPort,folder.absolutePath,chainSocksPort)
+                    ""
+                }
                 EngineType.PATT -> {
                     pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort)
+                    profile.routeOptions?.let { options ->
+                        val fields=profile.rawConfig.substringBefore('?').removePrefix("patt://").split('/')
+                        pattCommand=pattCommand+options.arguments(fields[0],fields[2],fields[3])
+                    }
                     if(chainSocksPort!=null) {
                         require(profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/"))
                         pattCommand=pattCommand+listOf("--upstream","socks5://127.0.0.1:$chainSocksPort")
@@ -282,7 +293,7 @@ class ProcessEngineAdapter(
             EngineType.XRAY, EngineType.SINGBOX ->
                 listOf(bin.absolutePath, "run", "-c", configFile.absolutePath)
             EngineType.MASQUE -> usqueCommand(bin, configFile, profile, options, socksPort)
-            EngineType.PATT -> pattCommand
+            EngineType.PUBLIC, EngineType.PATT -> pattCommand
             EngineType.CONCORD -> listOf(bin.absolutePath,"run","-c",configFile.absolutePath,
                 "-d",File(context.noBackupFilesDir,"concord-$safeTag").apply { mkdirs() }.absolutePath)
             EngineType.TOR -> listOf(bin.absolutePath, "-f", configFile.absolutePath)
@@ -328,7 +339,7 @@ class ProcessEngineAdapter(
 
             if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig)
             if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
-            if(type==EngineType.MASQUE) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            if(type==EngineType.MASQUE || type==EngineType.PUBLIC) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             val proc = pb.start()
             activeProcess = proc
 
@@ -336,6 +347,10 @@ class ProcessEngineAdapter(
                 runCatching {
                     proc.inputStream.bufferedReader().useLines { lines ->
                         lines.forEach { line ->
+                            if(type==EngineType.PUBLIC) {
+                                if(activeProcess===proc && line.contains("\"type\":\"ready\"")) coreReady=true
+                                return@forEach
+                            }
                             if(type==EngineType.PATT && line.contains("psiphon is ready",true)) coreReady=true
                             if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
                             if(type==EngineType.TOR && instanceTag=="main" && activeProcess===proc) com.nightline.ng.engines.api.LinkProgress.bootstrap(line)
@@ -410,12 +425,14 @@ class ProcessEngineAdapter(
     private fun torrc(profile: ProfileConfig, socksPort: Int, tag: String): String {
         val dataDir = File(context.filesDir, "tor-$tag").apply { mkdirs() }
         val lines = mutableListOf(
-            "SocksPort 127.0.0.1:$socksPort" + (if(profile.tor?.isolateDest==true) " IsolateDestAddr" else ""),
+            "SocksPort 127.0.0.1:$socksPort" + (if(profile.tor?.isolateDest==true) " IsolateDestAddr" else "") +
+                (if(profile.tor?.isolatePort==true) " IsolateDestPort" else ""),
             "MaxCircuitDirtiness ${(profile.tor?.circuitMinutes ?: 10).coerceIn(5,30)*60}",
             "ClientUseIPv6 ${if(profile.tor?.ipv6==true) 1 else 0}",
             "DataDirectory ${dataDir.absolutePath}",
             "ClientOnly 1",
-            "AvoidDiskWrites 0",
+            "AvoidDiskWrites ${if(profile.tor?.avoidDisk==true) 1 else 0}",
+            "SafeSocks ${if(profile.tor?.safeSocks==true) 1 else 0}",
             "Log notice stdout"
         )
         val country = profile.tor?.exitCountry?.trim()?.lowercase().orEmpty()
@@ -528,8 +545,10 @@ class ProcessEngineAdapter(
         val proc = activeProcess ?: return@withContext false
         // Tor bootstrap and an Aether endpoint scan take minutes, not the
         // six seconds a local Xray listener needs.
-        val attempts = if (type in setOf(EngineType.TOR,EngineType.AETHER,EngineType.PATT)) 900 else if(type in setOf(EngineType.CONCORD,EngineType.MASQUE)) 75 else 15
-        repeat(attempts) {
+        val attempts = if (type in setOf(EngineType.TOR,EngineType.AETHER,EngineType.PATT)) 900 else if(type in setOf(EngineType.CONCORD,EngineType.MASQUE,EngineType.PUBLIC)) 225 else 15
+        val deadline=android.os.SystemClock.elapsedRealtime()+attempts*400L
+        var pause=40L
+        while(android.os.SystemClock.elapsedRealtime()<deadline && kotlinx.coroutines.currentCoroutineContext().isActive) {
             if (!isAlive(proc)) {
                 LogBus.log(
                     type.displayName,
@@ -539,14 +558,15 @@ class ProcessEngineAdapter(
                 _state.value = ConnectionState.ERROR
                 return@withContext false
             }
-            val reachable = localSocksReady(socksPort)
+            val reachable = (type!=EngineType.PUBLIC || coreReady) && localSocksReady(socksPort)
 
             if (reachable && (coreReady || (type != EngineType.TOR && type != EngineType.AETHER && type != EngineType.PATT))) {
                 _state.value = ConnectionState.CONNECTED
                 LogBus.log(type.displayName, "Verified local SOCKS5 listener on 127.0.0.1:$socksPort")
                 return@withContext true
             }
-            delay(400L)
+            delay(pause)
+            pause=(pause*2).coerceAtMost(400L)
         }
         LogBus.log(type.displayName, "Timed out waiting for 127.0.0.1:$socksPort", "ERROR")
         _state.value = ConnectionState.ERROR

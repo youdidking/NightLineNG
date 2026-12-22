@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
  */
 internal enum class SettingsPage {
     ROOT, CONNECTION, GROUPS, SYSTEM_VPN, HEALTH, CORE, ROUTING, PER_APP, AUTOMATION,
-    MASQUE, WIREGUARD, TOR_AETHER, PSIPHON, SCANNER, PANEL_INSTALLER,
+    MASQUE, WIREGUARD, TOR_AETHER, AETHER, PUBLIC, PSIPHON, SCANNER, PANEL_INSTALLER,
     APPEARANCE, LOGS, ENGINES, BACKUP, ABOUT
 }
 
@@ -95,19 +95,21 @@ internal fun SettingsScreen(
         SettingsPage.SYSTEM_VPN -> "IKEv2 / IPsec · AnyConnect"
         SettingsPage.HEALTH -> L(isFa,"وضعیت دستگاه","Device health")
         SettingsPage.CONNECTION -> L(isFa, "اتصال", "Connection")
-        SettingsPage.CORE -> L(isFa, "هسته", "Core")
+        SettingsPage.CORE -> L(isFa, "تنظیمات هسته‌ها", "Core settings")
         SettingsPage.ROUTING -> L(isFa, "مسیریابی", "Routing")
         SettingsPage.PER_APP -> L(isFa, "برنامه‌ها", "Per-app")
         SettingsPage.AUTOMATION -> L(isFa, "تست و خودکار", "Tests and automation")
         SettingsPage.MASQUE -> "WARP / MASQUE"
         SettingsPage.WIREGUARD -> "WireGuard"
-        SettingsPage.TOR_AETHER -> "Tor / Aether"
+        SettingsPage.TOR_AETHER -> "Tor"
+        SettingsPage.AETHER -> "Aether"
+        SettingsPage.PUBLIC -> L(isFa,"شبکه‌های عمومی","Public networks")
         SettingsPage.PSIPHON -> L(isFa, "سایفون", "Psiphon")
-        SettingsPage.SCANNER -> L(isFa, "اندپوینت‌ها", "Endpoints")
+        SettingsPage.SCANNER -> L(isFa, "آزمایش آدرس و پورت", "Endpoint tests")
         SettingsPage.PANEL_INSTALLER -> L(isFa, "پنل NightLine", "NightLine panel")
         SettingsPage.APPEARANCE -> L(isFa, "ظاهر و زبان", "Appearance")
         SettingsPage.LOGS -> L(isFa, "لاگ", "Logs")
-        SettingsPage.ENGINES -> L(isFa, "نسخهٔ هسته‌ها", "Core versions")
+        SettingsPage.ENGINES -> L(isFa, "وضعیت هسته‌ها", "Core status")
         SettingsPage.BACKUP -> L(isFa, "بکاپ", "Backup")
         SettingsPage.ABOUT -> L(isFa, "درباره", "About")
     }
@@ -162,6 +164,8 @@ internal fun SettingsScreen(
                     SettingsPage.MASQUE -> MasqueSettings(store, settings)
                     SettingsPage.WIREGUARD -> WireGuardSettings(store, settings)
                     SettingsPage.TOR_AETHER -> TorAetherSettings(store, settings)
+                    SettingsPage.PUBLIC -> PublicNetworks(store,isFa)
+                    SettingsPage.AETHER -> TorAetherSettings(store, settings, true)
                     SettingsPage.PSIPHON -> PsiphonScreen(store, settings)
                     SettingsPage.PANEL_INSTALLER -> PanelInstallerSettings(store, settings)
                     SettingsPage.SCANNER -> EndpointSettings(store, settings, engineManager)
@@ -203,29 +207,54 @@ private fun SettingsIndex(
             },
             SettingsPage.AUTOMATION to null
         ),
-        L(isFa, "موتورها", "Engines") to listOf(
-            SettingsPage.MASQUE to "${settings.masqueTransport} · ${settings.masqueConnectPort}",
-            SettingsPage.WIREGUARD to null,
-            SettingsPage.SYSTEM_VPN to null,
-            SettingsPage.GROUPS to null,
-            SettingsPage.TOR_AETHER to null,
+        L(isFa,"روش‌های اتصال","Connection methods") to listOf(
             SettingsPage.PSIPHON to L(isFa,"کشور و پروتکل","Region and protocol"),
+            SettingsPage.TOR_AETHER to L(isFa,"کشور خروجی و پل‌ها","Exit country and bridges"),
+            SettingsPage.MASQUE to L(isFa,"حساب‌ها و مسیرهای برتر","Accounts and top routes"),
+            SettingsPage.AETHER to "WG · MASQUE · GOOL",
+            SettingsPage.WIREGUARD to "INI · AmneziaWG",
+            SettingsPage.PUBLIC to "Opera · VeePN · VPN Gate",
+            SettingsPage.GROUPS to null,
+            SettingsPage.SYSTEM_VPN to null
+        ),
+        L(isFa,"ابزارها و عیب‌یابی","Tools and diagnostics") to listOf(
             SettingsPage.SCANNER to null,
+            SettingsPage.LOGS to null,
+            SettingsPage.ENGINES to null,
+            SettingsPage.HEALTH to null,
             SettingsPage.PANEL_INSTALLER to null
         ),
-        L(isFa, "برنامه", "App") to listOf(
+        L(isFa,"برنامه","Application") to listOf(
             SettingsPage.APPEARANCE to
                 (AppThemeStyle.entries.find { it.name == settings.themeName }
                     ?.let { if (isFa) it.titleFa else it.titleEn } ?: settings.themeName) +
                 " · " + if (isFa) "فارسی" else "English",
-            SettingsPage.LOGS to null,
-            SettingsPage.ENGINES to null,
-            SettingsPage.HEALTH to null,
             SettingsPage.BACKUP to null,
             SettingsPage.ABOUT to null
         )
     )
-    groups.forEach { (label, rows) ->
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    OutlinedTextField(value=query,onValueChange={query=it.take(80)},singleLine=true,modifier=Modifier.fillMaxWidth(),
+        label={Text(L(isFa,"جستجو در تنظیمات","Search settings"))},
+        trailingIcon={ if(query.isNotEmpty()) androidx.compose.material3.TextButton(onClick={query=""}) { Text("×") } })
+    val term=query.trim().lowercase().replace('ي','ی').replace('ك','ک')
+    val matches=groups.mapNotNull { (label,items) ->
+        val rows=items.filter { (page,value) ->
+            val extra=when(page) {
+                SettingsPage.CONNECTION -> "dns doh mtu ipv6 socks بازیابی اینترنت"
+                SettingsPage.CORE -> "fragment noise mux فرگمنت نویز"
+                SettingsPage.PSIPHON -> "psiphon سایفون"
+                SettingsPage.TOR_AETHER -> "tor bridge تور پل"
+                SettingsPage.PER_APP -> "split tunnel"
+                SettingsPage.AUTOMATION -> "ping delay پینگ"
+                else -> ""
+            }
+            "$label ${title(page)} ${value.orEmpty()} $extra".contains(term,true)
+        }
+        if(rows.isEmpty()) null else label to rows
+    }
+    if(matches.isEmpty()) Text(L(isFa,"گزینه‌ای پیدا نشد","No matching settings"))
+    matches.forEach { (label, rows) ->
         SectionLabel(label)
         NLCard {
             rows.forEachIndexed { index, (target, value) ->
@@ -287,6 +316,7 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
             isFa = isFa,
             onSave = { value -> store.updateSettings { it.copy(mtu = value) } }
         )
+        MtuCheck(store,isFa)
         SettingSwitch(
             title = "IPv6",
             checked = settings.enableIpv6,
@@ -295,6 +325,13 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
         SettingSwitch(title = L(isFa, "اتصال دوباره با تغییر شبکه در هسته‌های پروکسی", "Reconnect proxy cores on network change"),
             checked = settings.reconnectOnChange,
             onCheckedChange = { value -> store.updateSettings { it.copy(reconnectOnChange = value) } })
+        SettingSwitch(title=L(isFa,"بررسی و بازیابی خودکار تونل","Monitor and recover tunnel"),
+            checked=settings.monitorTunnel,
+            onCheckedChange={ value -> store.updateSettings { it.copy(monitorTunnel=value) } })
+        if(settings.monitorTunnel) Text(L(isFa,
+            "از اتصال بعدی، هر ۳۰ ثانیه یک درخواست سبک از پروکسی ارسال می‌شود. سه خطای پی‌درپی می‌تواند اتصال را بازسازی کند.",
+            "Starting next connection, check the proxy every 30 seconds. Three consecutive failures can trigger recovery."),
+            style=MaterialTheme.typography.bodySmall)
         if (settings.enableIpv6) {
             SettingSwitch(
                 title = L(isFa, "ترجیح IPv6", "Prefer IPv6"),
@@ -534,6 +571,22 @@ private fun CoreSettings(store: NightLineStore, settings: AppSettings) {
             }
         )
         if (settings.enableFragment) {
+            Text(L(isFa,"تنظیم سریع TLS","TLS presets"))
+            val preset=when(settings.fragmentLength to settings.fragmentDelay) {
+                "32-64" to "1-3" -> "fast"
+                "16-32" to "2-10" -> "normal"
+                "8-16" to "5-15" -> "small"
+                else -> "custom"
+            }
+            ChoiceChips(listOf("fast" to L(isFa,"کم‌تأخیر","Low delay"),"normal" to L(isFa,"متعادل","Balanced"),
+                "small" to L(isFa,"قطعه‌های کوچک","Small fragments")),preset) { mode ->
+                val (length,wait)=when(mode) {
+                    "fast" -> "32-64" to "1-3"
+                    "small" -> "8-16" to "5-15"
+                    else -> "16-32" to "2-10"
+                }
+                store.updateSettings { it.copy(fragmentLength=length,fragmentDelay=wait,fragmentPackets="tlshello") }
+            }
             SavedTextField(
                 fieldKey = "fragmentPackets",
                 label = "Packets",
@@ -799,6 +852,11 @@ private fun AutomationSettings(
         Text(L(isFa,"مهلت هر آزمون مسیر، ثانیه","Timeout per path test, seconds"))
         ChoiceChips(listOf("4","6","10","15","25").map { it to it },settings.probeSeconds.toString()) {
             seconds -> store.updateSettings { it.copy(probeSeconds=seconds.toInt()) }
+        }
+        Text(L(isFa,"نمونه‌های پینگ واقعی","Real delay samples"))
+        ChoiceChips(listOf("1" to L(isFa,"سریع","Quick"),"2" to L(isFa,"بهترین از دو","Best of two"),
+            "3" to L(isFa,"میانهٔ سه تست","Median of three")),settings.probeSamples.toString()) {
+            count -> store.updateSettings { it.copy(probeSamples=count.toInt()) }
         }
         Text(L(isFa,"تعداد تست همزمان","Concurrent tests"))
         ChoiceChips(listOf("1","2","3","4").map { it to it },settings.probeWorkers.toString()) {

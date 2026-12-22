@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: concord-net/concord
-          ref: 62ba5f98e7de41dc517dc0166fa4b15f241a26c4
+          ref: fcd534e14290150415c52bff02509ad330499105
           persist-credentials: false
       - uses: ./.github/actions/go
       - uses: ./.github/actions/android-ndk
@@ -116,9 +116,10 @@ jobs:
           path: app/src/main/jniLibs
       - name: Verify and stage PattNG assets
         run: |
+          bash tools/android_public.sh
           python3 tools/prepare_patt.py
           for abi in arm64-v8a armeabi-v7a; do
-            for file in libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
+            for file in libfree.so libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
               test -s "app/src/main/jniLibs/$abi/$file"
             done
           done
@@ -155,16 +156,16 @@ jobs:
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
             grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
             grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
-            cp "$apk" "dist/NightLineNG-preview-$abi.apk"
+            cp "$apk" "dist/NightLineNG-v1.0.0-preview-$abi.apk"
           done
           cd dist
-          sha256sum NightLineNG-preview-*.apk > SHA256SUMS.txt
+          sha256sum NightLineNG-v1.0.0-preview-*.apk > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Downloadable preview APKs and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: NightLineNG-preview-ARM-${{ github.run_number }}
+          name: NightLineNG-v1.0.0-preview-ARM-${{ github.run_number }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -631,7 +632,7 @@ jobs:
       - name: Build Aether engine (QW-AI-Code, pinned, upstream script)
         run: |
           set -euo pipefail
-          AETHER_SHA="e8f06f243df0e93a8ef0b8720eaf0a696898c558"
+          AETHER_SHA="01c5c93669977f81b589082f3c48169f2d15662d"
           cargo install cargo-ndk --locked
           rm -rf /tmp/aether-src
           git init -q /tmp/aether-src
@@ -765,9 +766,10 @@ jobs:
           path: app/src/main/jniLibs
       - name: Verify and stage PattNG assets
         run: |
+          bash tools/android_public.sh
           python3 tools/prepare_patt.py
           for abi in arm64-v8a armeabi-v7a; do
-            for file in libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
+            for file in libfree.so libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
               test -s "app/src/main/jniLibs/$abi/$file"
             done
           done
@@ -913,13 +915,12 @@ jobs:
           body: |
             ## NightLineNG ${{ steps.app_ver.outputs.version_name }}
 
-            Modular multi-runtime Android proxy & VPN client (API 24-35), Persian and English.
+            مدیریت پروکسی و VPN روی اندروید با رابط فارسی و انگلیسی، انتخاب نود، پینگ واقعی و نمایش IP خروجی.
 
-            - **Cores:** Xray-core, sing-box, usque (MASQUE), AmneziaWG, direct Tor without bridges (TCP), open Aether engine (API 26+), hev-socks5-tunnel and an optional tun2socks bridge. Official Psiphon 2.0.44 for authorized user configurations, plus AnyTLS via sing-box. The pinned upstream Aether source still contains an internal module this app never enables, so complete removal of that upstream module is not claimed; see the repository checklist.
-            - **Included:** Iran routing data, offline DB-IP Lite server-country table (CC BY 4.0), Vazirmatn/JetBrains Mono/Rye/Cinzel Decorative fonts, pinned hash-checked in-app NightLine panel installer for your own Cloudflare Workers or Pages.
-            - **Files:** `NightLineNG-${{ steps.app_ver.outputs.release_tag }}-arm64-v8a.apk` for most current phones, `NightLineNG-${{ steps.app_ver.outputs.release_tag }}-armeabi-v7a.apk` for older 32-bit ARM phones, plus `SHA256SUMS.txt`.
-            - **Build:** `${{ steps.signing.outputs.mode }}` (release = owner-signed and apksigner-verified; debug = installable, no signing secrets were set). versionCode ${{ steps.app_ver.outputs.version_code }}.
-            - Built by GitHub Actions and checked inside each APK; not yet tested on a real device.
+            - **ARM64** برای گوشی‌های ۶۴ بیتی
+            - **ARMv7** برای گوشی‌های ۳۲ بیتی
+            - `SHA256SUMS.txt` برای بررسی فایل‌ها
+            - Signing · `${{ steps.signing.outputs.mode }}`
           files: |
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-arm64-v8a.apk
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-armeabi-v7a.apk

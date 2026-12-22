@@ -26,8 +26,6 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     }
     var once by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
-    val app=androidx.compose.ui.platform.LocalContext.current.applicationContext
-    var localCode by remember(port,refresh,once,settings.onlineCountryLookup) { mutableStateOf<String?>(null) }
     val enabled = settings.onlineCountryLookup || once
     var location by remember(port, enabled, refresh) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
     var loading by remember(port, enabled, refresh) { mutableStateOf(enabled) }
@@ -35,15 +33,10 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
         if (enabled) {
             location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    NodeAnalyzer.lookupExit(port, true) ?: NodeAnalyzer.lookupExit(port,true,true)
+                    com.nightline.ng.data.network.ExitResolver.liveExit(port)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) { null }
-            }
-            localCode=location?.let { exit ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.nightline.ng.data.network.OfflineCountry.compareExit(app,exit)
-                }
             }
             loading = false
         }
@@ -51,9 +44,9 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     val current = location
     NLCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CountryBadge(current?.countryCode?.takeIf { localCode==null || localCode==it } ?: "--")
+            CountryBadge(current?.countryCode ?: "--")
             Column(Modifier.weight(1f)) {
-                val country = current?.takeIf { localCode==null || localCode==it.countryCode }?.let {
+                val country = current?.let {
                     Locale("", it.countryCode).getDisplayCountry(if (fa) Locale("fa") else Locale.ENGLISH)
                 }
                 Text(L(fa, "IP خروجی", "Exit IP") + (country?.let { " · $it" } ?: ""),
@@ -76,9 +69,6 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
             }
         }
         if (enabled) {
-            if (!loading && current!=null && localCode!=null && localCode!=current.countryCode) {
-                Text(L(fa,"منابع روی کشور توافق ندارند. دوباره بررسی کنید.","Location estimates disagree. Check again."),style=MaterialTheme.typography.bodySmall)
-            }
             SettingSwitch(title = L(fa, "بررسی خودکار IP خروجی", "Auto-check exit IP"),
                 checked = settings.onlineCountryLookup,
                 onCheckedChange = { value ->
