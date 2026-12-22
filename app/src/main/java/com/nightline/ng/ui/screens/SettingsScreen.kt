@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
  */
 internal enum class SettingsPage {
     ROOT, CONNECTION, GROUPS, SYSTEM_VPN, HEALTH, CORE, ROUTING, PER_APP, AUTOMATION,
-    MASQUE, WIREGUARD, TOR_AETHER, AETHER, PUBLIC, PSIPHON, SCANNER, PANEL_INSTALLER,
+    MASQUE, WIREGUARD, TOR_AETHER, AETHER, FIREFOX, VEC, PUBLIC, PSIPHON, SCANNER, PANEL_INSTALLER,
     APPEARANCE, LOGS, ENGINES, BACKUP, ABOUT
 }
 
@@ -103,6 +103,8 @@ internal fun SettingsScreen(
         SettingsPage.WIREGUARD -> "WireGuard"
         SettingsPage.TOR_AETHER -> "Tor"
         SettingsPage.AETHER -> "Aether"
+        SettingsPage.FIREFOX -> "Firefox VPN"
+        SettingsPage.VEC -> "VEC / OOB"
         SettingsPage.PUBLIC -> L(isFa,"شبکه‌های عمومی","Public networks")
         SettingsPage.PSIPHON -> L(isFa, "سایفون", "Psiphon")
         SettingsPage.SCANNER -> L(isFa, "آزمایش آدرس و پورت", "Endpoint tests")
@@ -164,6 +166,8 @@ internal fun SettingsScreen(
                     SettingsPage.MASQUE -> MasqueSettings(store, settings)
                     SettingsPage.WIREGUARD -> WireGuardSettings(store, settings)
                     SettingsPage.TOR_AETHER -> TorAetherSettings(store, settings)
+                    SettingsPage.FIREFOX -> ExtraSettings(store,isFa,true)
+                    SettingsPage.VEC -> ExtraSettings(store,isFa,false)
                     SettingsPage.PUBLIC -> PublicNetworks(store,isFa)
                     SettingsPage.AETHER -> TorAetherSettings(store, settings, true)
                     SettingsPage.PSIPHON -> PsiphonScreen(store, settings)
@@ -213,6 +217,8 @@ private fun SettingsIndex(
             SettingsPage.MASQUE to L(isFa,"حساب‌ها و مسیرهای برتر","Accounts and top routes"),
             SettingsPage.AETHER to "WG · MASQUE · GOOL",
             SettingsPage.WIREGUARD to "INI · AmneziaWG",
+            SettingsPage.FIREFOX to L(isFa,"حساب‌ها و موقعیت‌ها","Accounts and locations"),
+            SettingsPage.VEC to L(isFa,"روش‌های اتصال TCP","TCP connection methods"),
             SettingsPage.PUBLIC to "Opera · VeePN · VPN Gate",
             SettingsPage.GROUPS to null,
             SettingsPage.SYSTEM_VPN to null

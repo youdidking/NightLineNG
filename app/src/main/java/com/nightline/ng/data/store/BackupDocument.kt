@@ -238,6 +238,11 @@ object BackupCodec {
      */
     private fun builtInProfile(profile: ProfileConfig): ProfileConfig? {
         val raw = profile.rawConfig.trim()
+        if(profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC)) {
+            val route=requireNotNull(com.nightline.ng.engines.manager.ExtraRoute.parse(raw))
+            require(route.engine==profile.preferredEngine)
+            return ProfileConfig(profile.id,profile.name,preferredEngine=route.engine,rawConfig=route.uri)
+        }
         if (profile.preferredEngine==EngineType.PUBLIC) {
             requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(raw))
             return ProfileConfig(profile.id,profile.name,preferredEngine=EngineType.PUBLIC,rawConfig=raw)

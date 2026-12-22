@@ -23,6 +23,8 @@
 
 ### امکانات
 
+- **Firefox VPN** · در بخش حساب وارد شوید، کشور یا سریع‌ترین مسیر را انتخاب کنید و نوع اتصال HTTP و نسخهٔ IP را تنظیم کنید.
+- **VEC و OOB** · ۲۹ گزینه برای ترافیک مستقیم TCP، تنظیم گام و نوسان آن، به‌علاوهٔ سه حالت مستقل FinalMask. این مسیر به‌تنهایی IP شما را پنهان نمی‌کند.
 - **خانه** · وضعیت و پیشرفت اتصال، نمودار زندهٔ ترافیک و پینگ مسیر فعال
 - **نودها** · انتخاب گروهی با نگه‌داشتن انگشت، سنجاق، مرتب‌سازی، جست‌وجو و حذف موارد تکراری
 - **اتصال** · Xray، sing-box، WireGuard، AmneziaWG، WARP، MASQUE، سایفون، Tor و وارد کردن نودهای سازگار Clash
@@ -51,6 +53,8 @@
     <td><img src="images/frontier.webp" alt="تم غرب وحشی با خورشید و صخره‌ها" width="100%"></td>
   </tr>
 </table>
+
+موتور VEC با تغییرات اختصاصی نایت‌لاین از [DrAlanK (Alan-RIP-Dpi)](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) گرفته شده است. [مجوز AGPL-3.0](licenses/Alan-AGPL-3.0.txt) · [حقوق پدیدآورنده](NOTICE)
 
 <details>
 <summary><b>سه تم دیگر  ·  Paper, Vintage &amp; Midnight Emerald</b></summary>
@@ -83,6 +87,6 @@
 <details>
 <summary>Credits</summary>
 
-[v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android/releases/tag/v0.6.1) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [DrAlanK / Alan](https://github.com/DrAlanK/Alan-RIP-Dpi-Android) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+[v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android/releases/tag/v0.6.1) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
 
 </details>

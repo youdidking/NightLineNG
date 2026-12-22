@@ -59,7 +59,7 @@ object NodeAnalyzer {
 
     /** UDP-only or serverless (Tor/Aether) profiles: a TCP connect proves nothing. */
     fun isUdpOnly(profile: ProfileConfig): Boolean {
-        if (profile.rawConfig.startsWith("patt://") || profile.rawConfig.startsWith("public://")) return true
+        if (profile.rawConfig.startsWith("nightline://") || profile.rawConfig.startsWith("patt://") || profile.rawConfig.startsWith("public://")) return true
         if (profile.rawConfig.startsWith("nlclash://")) return runCatching {
             com.nightline.ng.engines.manager.ClashConfig.decode(profile.rawConfig)["type"]?.toString()?.trim(34.toChar()) in setOf("tuic","hysteria2","wireguard")
         }.getOrDefault(true)

@@ -13,7 +13,7 @@ class CoreInventoryTest {
     @get:Rule val dir = TemporaryFolder()
 
     @Test fun missingEmptyOrInvalidNativeFilesAreHarmless() {
-        assertEquals(14, bundledCoreInfo(null, true).size)
+        assertEquals(16, bundledCoreInfo(null, true).size)
         dir.newFile("libnightline-awg.so")
         dir.newFile("libnightline-tun2socks.so").writeBytes(ByteArray(65))
         assertTrue(bundledCoreInfo(dir.root.path,false).all { it.endsWith("Unavailable") })
@@ -23,7 +23,7 @@ class CoreInventoryTest {
         dir.newFile("libnightline-awg.so").writeBytes(byteArrayOf(127,69,76,70) + ByteArray(60))
         val result = bundledCoreInfo(dir.root.path,false)
         assertTrue(result.contains("AmneziaWG · Installed"))
-        assertEquals(13,result.count { it.endsWith("Unavailable") })
+        assertEquals(15,result.count { it.endsWith("Unavailable") })
     }
 
     @Test fun websocketAlpnMatchesUpgrade() {

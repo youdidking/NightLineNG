@@ -39,6 +39,11 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
         else -> p.preferredEngine.displayName
     }
     fun port(number:Int?)=number?.takeIf { it in 1..65535 }?.toString() ?: "—"
+    ExtraRoute.parse(raw)?.let {
+        if(it.choice in ExtraRoute.masks) return RouteInfo("FinalMask","TCP",it.choice.removePrefix("FM-"),"—")
+        return if(it.engine==EngineType.VEC) RouteInfo(it.choice,"TCP",it.mode,"—")
+            else RouteInfo("Firefox VPN",it.mode.uppercase(),it.choice.replace("auto","Auto"),"—")
+    }
     PublicRoute.parse(raw)?.let {
         return RouteInfo(engine,it.name,if(it.tcpOnly) "HTTPS" else "OpenVPN",it.region.ifEmpty { "Auto" })
     }

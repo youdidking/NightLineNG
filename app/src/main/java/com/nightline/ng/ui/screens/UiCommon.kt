@@ -75,7 +75,7 @@ internal fun formatDateTime(millis: Long?): String =
  * file and a WireGuard profile are fine, exactly as in the backend check.
  */
 internal fun isUntestableRawJson(profile: ProfileConfig): Boolean =
-    profile.preferredEngine in setOf(EngineType.PUBLIC,EngineType.PATT,EngineType.PSIPHON) ||
+    profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC,EngineType.PUBLIC,EngineType.PATT,EngineType.PSIPHON) ||
     profile.kind == ProfileKind.AMNEZIAWG || profile.preferredEngine == EngineType.AMNEZIAWG ||
         profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||
         profile.preferredEngine == EngineType.TOR ||

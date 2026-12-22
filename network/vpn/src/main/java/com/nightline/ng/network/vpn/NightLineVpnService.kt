@@ -378,7 +378,7 @@ abstract class NightLineVpnService : VpnService() {
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
-        val tcpOnly = com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
+        val tcpOnly = profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC) || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
         val useTun2Socks = options.tunBridge == "TUN2SOCKS"
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so

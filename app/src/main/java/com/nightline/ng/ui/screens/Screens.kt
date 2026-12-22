@@ -351,6 +351,8 @@ internal fun HomeScreen(
                 Triple(SettingsPage.TOR_AETHER, "Tor", Icons.Rounded.Layers),
                 Triple(SettingsPage.AETHER, "Aether", Icons.Rounded.Cloud),
                 Triple(SettingsPage.GROUPS, L(isFa,"زنجیره و گروه","Groups & chains"), Icons.Rounded.Layers),
+                Triple(SettingsPage.FIREFOX, "Firefox VPN", Icons.Rounded.Public),
+                Triple(SettingsPage.VEC, "VEC / OOB", Icons.Rounded.Shield),
                 Triple(SettingsPage.WIREGUARD, "WireGuard", Icons.Rounded.Shield),
                 Triple(SettingsPage.MASQUE, "WARP / MASQUE", Icons.Rounded.Cloud)
             )

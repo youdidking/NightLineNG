@@ -37,12 +37,15 @@ class MultiCoreEngineManager(context: Context) {
     private val psiphon = PsiphonEngineAdapter(appContext)
     private val adapters: Map<EngineType, VpnEngine> =
         listOf(EngineType.XRAY, EngineType.SINGBOX, EngineType.MASQUE, EngineType.TOR, EngineType.AETHER, EngineType.PATT, EngineType.CONCORD, EngineType.PUBLIC)
-            .associateWith { type -> ProcessEngineAdapter(appContext, type) } + (EngineType.PSIPHON to psiphon)
+            .associateWith { type -> ProcessEngineAdapter(appContext, type) } + mapOf(
+                EngineType.PSIPHON to psiphon,
+                EngineType.VEC to ExtraEngine(appContext,EngineType.VEC),
+                EngineType.FIREFOX to ExtraEngine(appContext,EngineType.FIREFOX))
 
     val engines: Map<EngineType, VpnEngine> = adapters
 
     @Volatile private var activeEngine: VpnEngine? = null
-    @Volatile private var chainEngine: ProcessEngineAdapter? = null
+    @Volatile private var chainEngine: VpnEngine? = null
 
     /**
      * Never throws but cancellation, and a failure leaves no half-started
@@ -97,7 +100,9 @@ class MultiCoreEngineManager(context: Context) {
             }
             val hopPort = chainPortFor(socksPort)
             chainPort = hopPort
-            val hop = ProcessEngineAdapter(appContext, chainProfile.preferredEngine, "chain")
+            val hop:VpnEngine=if(chainProfile.preferredEngine in setOf(EngineType.VEC,EngineType.FIREFOX))
+                ExtraEngine(appContext,chainProfile.preferredEngine)
+                else ProcessEngineAdapter(appContext, chainProfile.preferredEngine, "chain")
             // The hop carries the main core's own connection, so Iran routing
             // and custom rules belong to the main core, not to the hop.
             val hopOptions = options.copy(
@@ -142,6 +147,8 @@ class MultiCoreEngineManager(context: Context) {
         activeEngine = chosen
         val startResult = if (chosen is ProcessEngineAdapter) {
             chosen.start(profile, options, socksPort, chainPort)
+        } else if (chosen is ExtraEngine) {
+            chosen.startVia(profile,socksPort,chainPort)
         } else if (chosen is PsiphonEngineAdapter) {
             chosen.startVia(profile, socksPort, chainPort)
         } else {
@@ -197,7 +204,7 @@ class MultiCoreEngineManager(context: Context) {
         port: Int,
         probe: suspend (Int) -> Int
     ): Int {
-        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT,EngineType.PUBLIC)) return -1
+        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT,EngineType.PUBLIC,EngineType.VEC,EngineType.FIREFOX)) return -1
         if (profile.kind == ProfileKind.AMNEZIAWG ||
             profile.preferredEngine == EngineType.AMNEZIAWG ||
             profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||
@@ -288,11 +295,16 @@ class MultiCoreEngineManager(context: Context) {
     /** True while the main core (and the chain hop, when there is one) lives. */
     fun isSessionAlive(): Boolean {
         val mainAlive = when (val engine = activeEngine) {
+            is ExtraEngine -> engine.alive()
             is ProcessEngineAdapter -> engine.isProcessAlive()
             is PsiphonEngineAdapter -> engine.state.value == com.nightline.ng.engines.api.ConnectionState.CONNECTED
             else -> false
         }
-        return mainAlive && (chainEngine?.isProcessAlive() ?: true)
+        return mainAlive && when(val hop=chainEngine) {
+            is ExtraEngine -> hop.alive()
+            is ProcessEngineAdapter -> hop.isProcessAlive()
+            else -> hop==null
+        }
     }
 
     suspend fun stopSession() {
@@ -307,11 +319,15 @@ class MultiCoreEngineManager(context: Context) {
      */
     fun stopSessionNow() {
         when (val engine = activeEngine) {
+            is ExtraEngine -> engine.closeNow()
             is ProcessEngineAdapter -> engine.destroyProcessNow()
             is PsiphonEngineAdapter -> engine.stopNow()
         }
         activeEngine = null
-        chainEngine?.destroyProcessNow()
+        when(val hop=chainEngine) {
+            is ExtraEngine -> hop.closeNow()
+            is ProcessEngineAdapter -> hop.destroyProcessNow()
+        }
         chainEngine = null
     }
 
@@ -325,6 +341,8 @@ class MultiCoreEngineManager(context: Context) {
         if (socksPort <= 65520) socksPort + 10 else socksPort - 10
 
     private fun chainProblem(profile: ProfileConfig, chainProfile: ProfileConfig): String? {
+        if(profile.preferredEngine==EngineType.VEC) return "VEC must be the entry hop."
+        if(profile.preferredEngine==EngineType.FIREFOX && chainProfile.preferredEngine==EngineType.FIREFOX) return "Only one Firefox VPN process can run."
         if (chainProfile.chainProfileId != null) return "Only one chain hop is supported."
         if (chainProfile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT))
             return "Psiphon can be the exit of a chain only."

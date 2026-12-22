@@ -789,6 +789,8 @@ internal fun bundledCoreInfo(nativeDir: String?, fa: Boolean): List<String> {
         "Tor" to "libtor.so",
         "Aether" to "libaether.so",
         "WARP" to "libpatt.so",
+        "Firefox VPN" to "libfox.so",
+        "VEC / OOB" to "libalan-oob.so",
         "Bridge" to "libfree.so",
         "Concord" to "libconcord.so",
         "Lyrebird" to "liblyrebird.so",

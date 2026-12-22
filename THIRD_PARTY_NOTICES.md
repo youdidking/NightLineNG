@@ -58,6 +58,16 @@ this file must not be read as complete.
 
 - [Bridge Android](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7/native/free), GPL-3.0-or-later. The workflow builds native/free as a standalone program. See tools/android_public.sh and the notices in assets/licenses. The public services are independent of NightLineNG.
 
+## Additional engines
+
+Alan-RIP-Dpi VEC Engine by DrAlanK. Modified Android integration of
+[DrAlanK (Alan-RIP-Dpi)](https://github.com/DrAlanK/Alan-RIP-Dpi-Android/tree/f4524b5b189c9fffe2b603174ac60b98dd11839a).
+See [NOTICE](NOTICE) and [AGPLv3](licenses/Alan-AGPL-3.0.txt). The VEC sources and OOB library retain their terms.
+GPLv3 and AGPLv3 section 13 apply to the combined work. Provide corresponding source with distributions.
+
+[Arman VPN core v1.0.22](https://github.com/armanlife/arman-vpn-client/tree/v1.0.22)
+runs as a separate unmodified process for Firefox VPN. Its license is bundled with the APK.
+
 ## Design references
 
 [Bridge for Android v0.6.1](https://github.com/m4hdisa/Bridge-Android/tree/4c44e07ca5d5b9b62c823919df74d0516a9b5dc7) informed the connection health and recovery controls.
@@ -66,8 +76,7 @@ FlClash v0.9.7 (d488ab6), WhiteDNS/WhiteVPN (bd73289), kos19191/warp-scout-src (
 
 Read for design only; no code copied into the product: 2dust/v2rayNG
 (GPL-3.0, `57907cf354d9769200ed4717b4430d605abe0952`),
-DrAlanK/Alan-RIP-Dpi-Android (AGPL-3.0 + NOTICE conditions,
-`f4524b5b189c9fffe2b603174ac60b98dd11839a`), CluvexStudio/ZedSecure
+CluvexStudio/ZedSecure
 (AGPL-3.0, `793d684596bb246901121d35a9e596e686637664`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
 [shirokhorshid](https://github.com/shirokhorshid/shirokhorshid-android/tree/2c719306c2340938cbafcb3dc59c8e03173bcf8c) and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).

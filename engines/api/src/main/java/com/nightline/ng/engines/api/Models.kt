@@ -24,6 +24,8 @@ enum class EngineType(
     // API 26, so the adapter refuses it below that instead of breaking API 24.
     TOR("Tor", "libtor.so"),
     AETHER("Aether", "libaether.so"),
+    FIREFOX("Firefox VPN","libfox.so"),
+    VEC("VEC","libalan-oob.so"),
     PUBLIC("Bridge", "libfree.so"),
     PATT("Aether", "libpatt.so"),
     CONCORD("Concord","libconcord.so"),

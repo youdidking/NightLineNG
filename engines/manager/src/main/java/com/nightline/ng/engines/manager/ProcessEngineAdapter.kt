@@ -105,7 +105,7 @@ class ProcessEngineAdapter(
         if (type == EngineType.AMNEZIAWG || type == EngineType.PSIPHON) {
             return "In-process library, not an executable (${type.binaryName})"
         }
-        if(type == EngineType.PUBLIC || type == EngineType.PATT || type == EngineType.CONCORD) return type.displayName
+        if(type==EngineType.VEC || type==EngineType.FIREFOX || type == EngineType.PUBLIC || type == EngineType.PATT || type == EngineType.CONCORD) return type.displayName
         cachedVersion?.let { return it }
         val bin = binaryFile()
         if (!bin.exists()) return "Not bundled (${type.binaryName})"
@@ -299,7 +299,7 @@ class ProcessEngineAdapter(
             EngineType.TOR -> listOf(bin.absolutePath, "-f", configFile.absolutePath)
             EngineType.AETHER -> aetherCommand(bin, profile, options, socksPort)
             // Unreachable: start() refuses the in-process library above.
-            EngineType.AMNEZIAWG, EngineType.PSIPHON ->
+            EngineType.VEC, EngineType.FIREFOX, EngineType.AMNEZIAWG, EngineType.PSIPHON ->
                 error("${type.displayName} must never be executed")
         }
 
