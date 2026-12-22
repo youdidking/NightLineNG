@@ -9,7 +9,7 @@ data class PublicRoute(val provider:String,val region:String,val patient:Boolean
     val tcpOnly get()=provider!="vpngate"
     val uri get()="public://$provider/${region.ifEmpty { "auto" }}/${if(patient) "wait" else "fast"}"
     fun args(port:Int,dir:String,hop:Int?):List<String> = buildList {
-        require(parse(uri)==this && port in 1024..65535)
+        require(parse(uri) == this@PublicRoute && port in 1024..65535)
         addAll(listOf(provider,"--bind","127.0.0.1:$port","--dir",dir))
         if(region.isNotEmpty()) addAll(listOf("--region",region))
         if(patient) add("--patient")
