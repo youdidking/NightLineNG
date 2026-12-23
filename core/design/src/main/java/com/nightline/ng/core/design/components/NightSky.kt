@@ -71,7 +71,7 @@ fun NightSky(
     }
     val reveal = animateFloatAsState(if (active) 1f else 0f,
         tween(if (reducedMotion) 0 else 850), label = "horizon")
-    val height by animateDpAsState(if (busy) 186.dp else if (active) 198.dp else 232.dp,
+    val height by animateDpAsState(if (busy) 194.dp else if (active) 194.dp else 214.dp,
         tween(if (reducedMotion) 0 else 400), label = "skyHeight")
     val stars = remember {
         val rng = kotlin.random.Random(17)
@@ -145,6 +145,10 @@ fun NightSky(
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, ink),
                 startY = .73f * h, endY = .92f*h))
             val r = min(h * .327f, w * .44f)
+            drawCircle(Brush.radialGradient(listOf(tint.copy(.38f),tint.copy(.09f),Color.Transparent),
+                center=origin,radius=r*2.35f),r*2.35f,origin)
+            drawCircle(tint.copy(.13f),r*1.41f,origin,style=Stroke(r*.21f))
+            drawCircle(tint.copy(.24f),r*1.21f,origin,style=Stroke(1.dp.toPx()))
             drawCircle(ink.copy(.36f), r, origin)
             drawCircle(tint.copy(.14f), r * .89f, origin)
             drawCircle(tint.copy(.42f), r * .89f, origin, style = Stroke(1.dp.toPx()))

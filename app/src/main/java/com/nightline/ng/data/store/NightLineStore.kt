@@ -100,6 +100,15 @@ class NightLineStore(context: Context) {
         true
     }
 
+    fun saveTrial(snapshot:ProfileConfig,uri:String,ms:Int):Boolean=synchronized(lock) {
+        val current=_profiles.value.find { it.id==snapshot.id } ?: return@synchronized false
+        if(ms<=0 || !current.supportsDpi || current.rawConfig!=snapshot.rawConfig ||
+            current.preferredEngine!=snapshot.preferredEngine || current.dpiRoute!=snapshot.dpiRoute ||
+            _profiles.value.any { it.chainProfileId==current.id } ||
+            com.nightline.ng.engines.manager.ExtraRoute.parse(uri)?.engine!=EngineType.VEC) return@synchronized false
+        updateProfile(current.copy(dpiRoute=uri,lastPingMs=ms,lastTestType="HTTP",lastTestedMillis=System.currentTimeMillis()))
+    }
+
     fun deleteProfile(id: String) = synchronized(lock) {
         applyProfiles(
             _profiles.value.filterNot { it.id == id }
@@ -302,7 +311,7 @@ class NightLineStore(context: Context) {
             return@withContext "Invalid subscription URL."
         }
         val fetched = runCatching {
-            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/1.0.0" })
+            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/1.1.0" })
             sub.etag?.let { builder.header("If-None-Match", it) }
             httpClient.newCall(builder.build()).execute().use { resp ->
                 when {
@@ -714,7 +723,7 @@ class NightLineStore(context: Context) {
             }.getOrDefault(raw)
             else -> raw
         }
-        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions
+        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions+"\n"+profile.dpiRoute+"\n"+profile.psiphonMode+"\n"+profile.psiphonRegion+"\n"+profile.chainProfileId
     }
 
     fun copyToGroup(ids:Set<String>,group:String):Int = synchronized(lock) {

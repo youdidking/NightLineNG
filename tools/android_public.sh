@@ -10,6 +10,7 @@ test "$(git -C "$src" rev-parse HEAD)" = "$rev"
 mkdir -p "$root/assets/licenses"
 cp "$src/LICENSE" "$root/assets/licenses/Bridge-GPL.txt"
 cd "$src/native/free"
+python3 "$root/../../../tools/public_options.py"
 export GOTOOLCHAIN=go1.26.10
 go mod download
 go mod verify

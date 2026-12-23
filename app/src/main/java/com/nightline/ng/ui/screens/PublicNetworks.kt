@@ -14,6 +14,8 @@ import com.nightline.ng.engines.manager.PublicLocations
 internal fun PublicNetworks(store:NightLineStore,fa:Boolean) {
     val saved by store.profiles.collectAsState()
     var provider by remember { mutableStateOf("vpngate") }
+    var transport by remember(provider) { mutableStateOf("auto") }
+    var port by remember(provider) { mutableStateOf("") }
     var code by remember(provider) { mutableStateOf("") }
     var patient by remember(provider) { mutableStateOf(false) }
     val context=LocalContext.current.applicationContext
@@ -55,14 +57,22 @@ internal fun PublicNetworks(store:NightLineStore,fa:Boolean) {
         if(provider in setOf("opera","veepn")) SettingSwitch(title=L(fa,"انتظار برای سرور آزاد","Wait for a free server"),checked=patient,onCheckedChange={patient=it})
         Text(L(fa,"سرورهای عمومی می‌توانند نشانی شما و مقصدها را ببینند. برای کار حساس از آن‌ها استفاده نکنید. سرویس‌های پروکسی هنگام اتصال حساب مهمان می‌سازند.",
             "Public servers can see your IP and destinations. Avoid sensitive traffic. Proxy services create a guest identity when connecting."))
-        val route=PublicRoute(provider,code,patient)
-        Button(enabled=PublicRoute.parse(route.uri)==route,onClick={
+        if(provider in setOf("riseup","vpngate")) {
+            val choices=listOf("auto","tcp","udp")+if(provider=="riseup") listOf("obfs4") else emptyList()
+            ChoiceChips(choices.map { it to it.uppercase() },transport) { transport=it }
+        } else Text("HTTPS · TCP")
+        ToolField(L(fa,"پورت سرویس، خالی برای خودکار","Service port, blank for Auto"),port) {
+            port=it.filter { c -> c in '0'..'9' }.take(5)
+        }
+        Text(L(fa,"فقط سرورهای دارای این پورت امتحان می‌شوند.","Only servers offering this port are eligible."),style=MaterialTheme.typography.bodySmall)
+        val route=PublicRoute(provider,code,patient,transport,port.toIntOrNull())
+        Button(enabled=(port.isEmpty() || port.toIntOrNull() in 1..65535) && PublicRoute.parse(route.uri)==route,onClick={
             val old=saved.find { it.rawConfig==route.uri }
             val id=old?.id ?: UUID.randomUUID().toString()
             if(old==null) store.addProfile(ProfileConfig(id,route.name+" · "+code.ifEmpty { "Auto" },"Built-in",preferredEngine=EngineType.PUBLIC,rawConfig=route.uri))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.") else L(fa,"ذخیره نشد","Save failed")
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
-        if(message.isNotEmpty()) Text(message)
+        if(message.isNotEmpty()) SignalNote(message) { message="" }
     }
 }

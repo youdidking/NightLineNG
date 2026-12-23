@@ -270,6 +270,9 @@ internal fun HomeScreen(
             }
         }
 
+        if(!active && activeProfile!=null && (connectionState==ConnectionState.ERROR || activeProfile.lastPingMs==-1)) {
+            DpiTrial(store,activeProfile,engineManager,isFa)
+        }
         if (!dnsOnly && connected && connectedSince != null && activeProfile != null) {
             val recovery by NightLineVpnService.recoveryCount.collectAsStateWithLifecycle()
             androidx.compose.runtime.key(connectedSince, activeProfile.id, sessionPort, recovery) {
@@ -322,6 +325,11 @@ internal fun HomeScreen(
             }
         }
 
+        if(activeProfile!=null && !dnsOnly) {
+            RouteTiles(isFa,remember(activeProfile) { describeRoute(activeProfile).type },
+                if(isFa) settings.routingPreset.labelFa else settings.routingPreset.labelEn,
+                onOpenNodes,{onOpenEngine(SettingsPage.ROUTING)})
+        }
         if (!active) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("VPN" to "VPN", "PROXY_ONLY" to L(isFa, "فقط پروکسی", "Proxy only"))

@@ -107,7 +107,7 @@ fun SubscriptionsScreen(
         }
         if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         if (status != null) {
-            Text(status!!, style = MaterialTheme.typography.bodySmall)
+            SignalNote(status.orEmpty()) { status=null }
         }
 
         if (subscriptions.isEmpty()) {

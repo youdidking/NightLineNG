@@ -45,6 +45,7 @@ class MultiCoreEngineManager(context: Context) {
 
     val engines: Map<EngineType, VpnEngine> = adapters
 
+    @Volatile private var policyEngine:ProcessEngineAdapter? = null
     @Volatile private var activeEngine: VpnEngine? = null
     @Volatile private var chainEngine: VpnEngine? = null
 
@@ -63,7 +64,27 @@ class MultiCoreEngineManager(context: Context) {
             require(profile.supportsDpi && chainProfile==null && ExtraRoute.parse(uri)?.engine==EngineType.VEC)
             ProfileConfig("dpi-"+profile.id,"TCP",preferredEngine=EngineType.VEC,rawConfig=uri)
         } ?: chainProfile
-        startSessionInternal(profile, options, socksPort, entry).also {
+        val routed=profile.preferredEngine !in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.AMNEZIAWG) &&
+            (options.routingPreset!="ALL_PROXY" || options.customDirect.isNotBlank() ||
+                options.customProxy.isNotBlank() || options.customBlock.isNotBlank())
+        val result=if(!routed) startSessionInternal(profile,options,socksPort,entry) else {
+            // Keep the advertised port stable and put the native network behind the policy listener.
+            val internalPort=withContext(Dispatchers.IO) {
+                generateSequence {
+                    java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+                }.take(12).first { it in 1024..65520 && kotlin.math.abs(it-socksPort)>12 }
+            }
+            val inner=options.copy(socksPort=internalPort,routingPreset="ALL_PROXY",customProxy="",customBlock="",customDirect="")
+            val network=startSessionInternal(profile,inner,internalPort,entry)
+            network.getOrThrow()
+            val router=ProcessEngineAdapter(appContext,EngineType.XRAY,"policy")
+            policyEngine=router
+            val local=ProfileConfig("policy","Routing",preferredEngine=EngineType.XRAY,rawConfig="socks5://127.0.0.1:$internalPort")
+            router.start(local,options.copy(enableFragment=false,enableNoise=false,enableMux=false,chainProfileId=""),socksPort).getOrThrow()
+            check(router.verifyLocalListener(socksPort)) { "Routing listener unavailable" }
+            network
+        }
+        result.also {
             if (it.isFailure) stopSession()
         }
     }.getOrElse { err ->
@@ -331,7 +352,7 @@ class MultiCoreEngineManager(context: Context) {
             is PsiphonEngineAdapter -> engine.state.value == com.nightline.ng.engines.api.ConnectionState.CONNECTED
             else -> false
         }
-        return mainAlive && when(val hop=chainEngine) {
+        return mainAlive && policyEngine?.isProcessAlive()!=false && when(val hop=chainEngine) {
             is ExtraEngine -> hop.alive()
             is ProcessEngineAdapter -> hop.isProcessAlive()
             else -> hop==null
@@ -339,6 +360,8 @@ class MultiCoreEngineManager(context: Context) {
     }
 
     suspend fun stopSession() {
+        policyEngine?.stop()
+        policyEngine=null
         activeEngine?.stop()
         activeEngine = null
         stopChain()
@@ -349,6 +372,8 @@ class MultiCoreEngineManager(context: Context) {
      * coroutine can be trusted to run again.
      */
     fun stopSessionNow() {
+        policyEngine?.destroyProcessNow()
+        policyEngine=null
         when (val engine = activeEngine) {
             is ExtraEngine -> engine.closeNow()
             is ProcessEngineAdapter -> engine.destroyProcessNow()

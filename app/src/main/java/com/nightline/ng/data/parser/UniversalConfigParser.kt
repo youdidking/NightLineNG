@@ -563,7 +563,7 @@ object UniversalConfigParser {
      */
     private fun parseWireGuardUri(uri: String, groupName: String): ProfileConfig? = runCatching {
         val u = URI(uri)
-        val host = u.host?.takeIf { it.isNotBlank() } ?: return null
+        val host = u.host?.removeSurrounding("[","]")?.takeIf { it.isNotBlank() } ?: return null
         val port = u.port.takeIf { it in 1..65535 } ?: return null
         val query = u.rawQuery.orEmpty().split('&').mapNotNull { pair ->
             val i = pair.indexOf('=')

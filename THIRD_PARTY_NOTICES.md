@@ -52,7 +52,7 @@ this file must not be read as complete.
 
 ## Additional runtime components in 1.4
 
-- [PattNG 2.4.7-P84](https://github.com/patterniha/PattNG/releases/tag/2.4.7-P84), [source](https://github.com/patterniha/PattNG/tree/b9929a9146960b278a434e299a8b2765c51d6685). The build extracts the PattNG Aether executable, Psiphon CLI, Lyrebird and signed public server data. The two release digests are in tools/patt.json. Each component remains under its upstream terms. Preserve corresponding sources and applicable notices when distributing binaries.
+- [PattNG 2.4.7-P85](https://github.com/patterniha/PattNG/releases/tag/2.4.7-P85), [source](https://github.com/patterniha/PattNG/tree/b9929a9146960b278a434e299a8b2765c51d6685). The build extracts the PattNG Aether executable, Psiphon CLI, Lyrebird and signed public server data. The two release digests are in tools/patt.json. Each component remains under its upstream terms. Preserve corresponding sources and applicable notices when distributing binaries.
 - [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) GPL-3.0-or-later, standalone process built by CI.
 - [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.9, Apache-2.0.
 
@@ -85,3 +85,11 @@ immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
 The Psiphon Android library and the PattNG CLI are separate integration paths.
 The preview build (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
 previous ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.
+
+
+## Routing and interface additions
+
+- Public-domain [Natural Earth](https://www.naturalearthdata.com/) 1:110m country geometry and label points, converted to a small dot atlas.
+- Public Tor bootstrap data from [Orbot](https://github.com/guardianproject/orbot-android/blob/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json). The catalog also checks the upstream default branch for updates.
+- [InviZible Pro](https://github.com/gedsh/InviZible/tree/316652f03e7441dfe36ed211447e2ee5b557a15f) inspired the public/manual bridge selector and transport groups.
+- NightLineNG modifies Bridge native/free at build time to filter provider-advertised ports and transports, via tools/public_options.py.

@@ -9,7 +9,9 @@ local.properties
 *.iml
 .idea/
 app/src/main/jniLibs/
-app/src/main/assets/
+app/src/main/assets/*
+!app/src/main/assets/bridges.txt
+!app/src/main/assets/atlas.txt
 core/design/src/main/res/font/
 engines/manager/libs/
 

@@ -101,7 +101,7 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
         Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(L(fa, "انتخاب فایل پیکربندی", "Choose configuration file"))
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        message?.let { SignalNote(it) { message=null } }
     }
     val exits = profiles.filter { it.kind == ProfileKind.PSIPHON }
     val hops = profiles.filter { it.preferredEngine in setOf(EngineType.AETHER, EngineType.TOR) &&

@@ -153,7 +153,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 else L(fa,"ذخیره نشد","Save failed")
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
         }
-        if(status.isNotEmpty()) Text(status)
+        if(status.isNotEmpty()) SignalNote(status) { status="" }
     }
     if(fox) saved.filter { it.preferredEngine==route.engine }.forEach { p ->
         TextButton(onClick={

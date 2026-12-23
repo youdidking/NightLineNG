@@ -14,8 +14,9 @@ android {
         if (providers.gradleProperty("nightlinePreview").isPresent) applicationIdSuffix = ".preview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.0"
+        resourceConfigurations += listOf("fa","en")
+        versionCode = 9
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -79,6 +80,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            if (System.getenv("NIGHTLINE_LIGHT")=="true") {
+                excludes += setOf("**/libconcord.so","**/libnightline-tun2socks.so")
+            }
         }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }

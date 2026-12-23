@@ -82,7 +82,7 @@ internal fun GroupBuilder(store: NightLineStore, fa: Boolean) {
             }.getOrDefault(false)) L(fa,"در فهرست سرورها ذخیره شد.","Saved to servers.")
             else L(fa,"اعضا باید معتبر و متفاوت باشند.","Choose distinct valid members.")
         }) { Text(L(fa,"ذخیرهٔ پروفایل","Save profile")) }
-        if (message.isNotEmpty()) Text(message)
+        if (message.isNotEmpty()) SignalNote(message) { message="" }
     }
 }
 

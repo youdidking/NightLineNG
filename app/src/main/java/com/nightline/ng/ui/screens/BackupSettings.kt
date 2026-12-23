@@ -181,7 +181,7 @@ internal fun BackupSettings(
         }
         if (status != null) {
             Spacer(modifier = Modifier.height(NL.space8))
-            Text(status!!, style = MaterialTheme.typography.bodyMedium)
+            SignalNote(status.orEmpty()) { status=null }
         }
     }
 

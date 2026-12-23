@@ -6,8 +6,11 @@ import kotlinx.serialization.Serializable
 data class RouteOptions(
     val scan:String="auto", val family:String="auto", val noise:String="auto",
     val peer:String="", val sni:String="", val fragmentSize:String="", val fragmentDelay:String="",
-    val bridges:String="", val cdnIp:String="", val quick:Boolean=true
+    val bridges:String="", val cdnIp:String="", val quick:Boolean=true, val bridgeSource:String=""
 ) {
+    companion object {
+        val transports=setOf("obfs4","webtunnel","snowflake","meek_lite","obfs3","scramblesuit")
+    }
     fun arguments(mode:String,transport:String,preference:String):List<String> = buildList {
         fun host(text:String)=text.length in 3..253 && '.' in text &&
             text.split('.').all { it.length in 1..63 && it.first()!='-' && it.last()!='-' &&
@@ -18,6 +21,7 @@ data class RouteOptions(
             return numbers.all { it in bounds } && numbers.first()<=numbers.last()
         }
         require(sni.isEmpty() || host(sni))
+        require(bridgeSource.isEmpty() || (mode=="tor" && preference!="never" && bridgeSource in transports && bridges.isEmpty()))
         if(mode=="tor") {
             if(bridges.isNotEmpty()) {
                 require(preference!="never" && bridges.length<=4096)
@@ -26,7 +30,7 @@ data class RouteOptions(
                 for(line in lines) {
                     require(line.length<=768 && line.all { it.code in 32..126 })
                     val parts=line.split(Regex(" +"))
-                    val addr=if(parts.first()=="obfs4") parts.getOrNull(1) else parts.first()
+                    val addr=if(parts.first() in transports) parts.getOrNull(1) else parts.first()
                     require(!addr.isNullOrBlank() && ProfileOptionRules.isValidAetherEndpoint(addr))
                     addAll(listOf("--tor-bridge",line))
                 }

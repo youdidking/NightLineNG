@@ -2,6 +2,8 @@ package com.nightline.ng.ui.screens
 
 import com.nightline.ng.engines.api.label
 import com.nightline.ng.data.parser.portableLink
+import com.nightline.ng.data.parser.warpLink
+import com.nightline.ng.data.parser.warpWireGuard
 import com.nightline.ng.engines.api.displayLabel
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
@@ -107,21 +109,44 @@ fun NodesScreen(
     var batch by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(id:String) { batch=if(id in batch) batch-id else batch+id }
     var shareRows by remember { mutableStateOf(emptyList<ProfileConfig>()) }
+    var copyNote by remember { mutableStateOf("") }
     if(shareRows.isNotEmpty()) {
-        val links=remember(shareRows) { shareRows.mapNotNull { it.portableLink() }.distinct() }
+        val snapshot=shareRows
+        val exporting=rememberCoroutineScope()
+        var working by remember(snapshot) { mutableStateOf(false) }
+        val rawJson=snapshot.size==1 && snapshot.first().preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) &&
+            snapshot.first().rawConfig.trimStart().startsWith("{")
         fun copyLinks(encoded:Boolean) {
-            val text=links.joinToString("\n")
-            clipboard.setText(AnnotatedString(if(encoded) com.nightline.ng.engines.api.NightLineBase64.encode(text.toByteArray()) else text))
-            shareRows=emptyList()
+            if(working) return
+            working=true
+            exporting.launch {
+                val links=withContext(Dispatchers.IO) {
+                    if(rawJson) listOf(snapshot.first().rawConfig) else snapshot.mapNotNull {
+                        if(it.warpWireGuard()) it.warpLink(context) else it.portableLink()
+                    }.distinct()
+                }
+                if(links.isNotEmpty()) {
+                    val text=links.joinToString("\n")
+                    val value=if(encoded) com.nightline.ng.engines.api.NightLineBase64.encode(text.toByteArray()) else text
+                    val clip=android.content.ClipData.newPlainText("NightLineNG",value)
+                    if(android.os.Build.VERSION.SDK_INT>=33) clip.description.extras=android.os.PersistableBundle().apply {
+                        putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true)
+                    }
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                }
+                copyNote=if(links.isEmpty()) L(isFa,"لینک قابل انتقال یا کلید ثبت‌شده پیدا نشد.","No portable links or registered keys.")
+                    else L(isFa,"کپی شد","Copied")+" · "+links.size+"/"+snapshot.size
+                shareRows=emptyList()
+            }
         }
         AlertDialog(onDismissRequest={shareRows=emptyList()},
-            title={Text(L(isFa,"کپی لینک‌ها","Copy links")+" · "+links.size+"/"+shareRows.size)},
-            text={Text(L(isFa,"لینک‌ها اطلاعات اتصال دارند. تنظیمات محلی، زنجیره و نودهای داخلی صادر نمی‌شوند.",
-                "Links contain credentials. Local settings, chains and built-in nodes are excluded."))},
-            confirmButton={TextButton(enabled=links.isNotEmpty(),onClick={copyLinks(false)}) { Text("URI") }},
+            title={Text(L(isFa,"کپی اطلاعات اتصال","Copy connection details"))},
+            text={Text(L(isFa,"خروجی شامل رمز یا کلید خصوصی است. Base64 رمزگذاری نیست. فقط مسیرهای قابل انتقال کپی می‌شوند. مقصد خودکار WARP با نشانی پیش‌فرض ارائه می‌شود.",
+                "Includes passwords or private keys. Base64 is not encryption. Only portable profiles are copied. Automatic WARP uses the default endpoint."))},
+            confirmButton={TextButton(enabled=!working,onClick={copyLinks(false)}) { Text(if(rawJson) "JSON" else "URI") }},
             dismissButton={Row {
                 TextButton(onClick={shareRows=emptyList()}) { Text(L(isFa,"لغو","Cancel")) }
-                TextButton(enabled=links.isNotEmpty(),onClick={copyLinks(true)}) { Text("Base64") }
+                if(!rawJson) TextButton(enabled=!working,onClick={copyLinks(true)}) { Text("Base64") }
             }})
     }
     var copyIds by remember { mutableStateOf(emptySet<String>()) }
@@ -526,7 +551,9 @@ fun NodesScreen(
             TextButton(onClick={multi=false; batch=emptySet()}) { Text(L(isFa,"پایان","Done")) }
         }
         if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        if (banner != null) {
+        if(copyNote.isNotEmpty()) SignalNote(copyNote) { copyNote="" }
+        if(!busy && !autoRunning) banner?.let { SignalNote(it) { banner=null } }
+        if (banner != null && (busy || autoRunning)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -664,7 +691,7 @@ fun NodesScreen(
                                     else MenuEntry(L(isFa,"تست HTTP در دسترس نیست","HTTP test unavailable"),enabled=false) {},
                                     if(!NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null && remember(profile) { NodeAnalyzer.extractHostPort(profile)!=null })
                                         MenuEntry("TCP",enabled=!busy) { tcpTest(listOf(profile)) } else null,
-                                    if(remember(profile.rawConfig,profile.name) { profile.portableLink()!=null }) MenuEntry(L(isFa,"کپی لینک","Copy link")) { shareRows=listOf(profile) } else null,
+                                    if(remember(profile) { profile.warpWireGuard() || profile.portableLink()!=null || (profile.preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) && profile.rawConfig.trimStart().startsWith("{")) }) MenuEntry(L(isFa,"کپی لینک","Copy link")) { shareRows=listOf(profile) } else null,
                                     MenuEntry(L(isFa,"کپی در گروه","Copy to group")) { copyIds=setOf(profile.id) },
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")

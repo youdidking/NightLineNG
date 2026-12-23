@@ -309,10 +309,11 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
         )
     }
 
+    val hasTun2=java.io.File(LocalContext.current.applicationInfo.nativeLibraryDir,"libnightline-tun2socks.so").isFile
     NLCard(title = "TUN") {
         ChoiceChips(
-            options = listOf("HEV" to "hev", "TUN2SOCKS" to "tun2socks"),
-            selected = if (settings.tunBridge == "TUN2SOCKS") "TUN2SOCKS" else "HEV",
+            options = if(hasTun2) listOf("HEV" to "hev", "TUN2SOCKS" to "tun2socks") else listOf("HEV" to "hev"),
+            selected = if (hasTun2 && settings.tunBridge == "TUN2SOCKS") "TUN2SOCKS" else "HEV",
             onSelected = { value -> store.updateSettings { it.copy(tunBridge = value) } }
         )
         Spacer(modifier = Modifier.height(NL.space8))
@@ -697,6 +698,8 @@ private fun RoutingSettings(store: NightLineStore, settings: AppSettings) {
             }
         )
         Spacer(modifier = Modifier.height(NL.space8))
+        Text(L(isFa,"قواعد ایران در حالت VPN و پروکسی روی مسیرهای SOCKS اعمال می‌شوند. حالت مستقیم، ترافیک ایران را بیرون تونل می‌فرستد. AmneziaWG از AllowedIPs و فایل JSON سفارشی از قواعد خودش استفاده می‌کند.",
+            "Iran rules cover SOCKS routes in VPN and proxy mode. Direct sends Iranian traffic outside the tunnel. AmneziaWG uses AllowedIPs and custom JSON uses its own rules."),style=MaterialTheme.typography.bodySmall)
         Text("Domain strategy · Xray", style = MaterialTheme.typography.bodyLarge)
         ChoiceChips(
             options = listOf("AsIs", "IPIfNonMatch", "IPOnDemand").map { it to it },
@@ -797,7 +800,7 @@ private fun RoutingSettings(store: NightLineStore, settings: AppSettings) {
         }
         if (message != null) {
             Spacer(modifier = Modifier.height(NL.space8))
-            Text(message!!, style = MonoSmallStyle)
+            SignalNote(message.orEmpty()) { message=null }
         }
     }
 

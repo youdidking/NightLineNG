@@ -506,7 +506,6 @@ object ConfigCompiler {
         when (opts.routingPreset) {
             "IRAN_DIRECT" -> {
                 if (hasGeoData) {
-                    rules.add("""{"type":"field","outboundTag":"direct","protocol":["bittorrent"]}""")
                     if (opts.blockAds) {
                         rules.add("""{"type":"field","outboundTag":"block","domain":["geosite:category-ads-all","geosite:malware","geosite:phishing","geosite:cryptominers"]}""")
                         rules.add("""{"type":"field","outboundTag":"block","ip":["geoip:malware","geoip:phishing"]}""")

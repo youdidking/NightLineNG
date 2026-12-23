@@ -234,6 +234,15 @@ class ProcessEngineAdapter(
         val safeTagEarly = instanceTag.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
             .ifBlank { "main" }
         var pattCommand = emptyList<String>()
+        // Never block bootstrap on the directory. A successful refresh is available to later starts.
+        if (type == EngineType.PATT && profile.rawConfig.startsWith("patt://tor/") &&
+            !profile.routeOptions?.bridgeSource.isNullOrEmpty()) {
+            scope.launch {
+                try { BridgeCatalog.refresh(context, false) }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { /* Continue using the last validated directory. */ }
+            }
+        }
         val compiledConfig = runCatching {
             when (type) {
                 EngineType.PUBLIC -> {
@@ -250,7 +259,11 @@ class ProcessEngineAdapter(
                     pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort)
                     profile.routeOptions?.let { options ->
                         val fields=profile.rawConfig.substringBefore('?').removePrefix("patt://").split('/')
-                        pattCommand=pattCommand+options.arguments(fields[0],fields[2],fields[3])
+                        val runtime=if(options.bridgeSource.isEmpty()) options else {
+                            require(fields[0]=="tor" && options.bridgeSource in com.nightline.ng.engines.api.RouteOptions.transports)
+                            options.copy(bridges=BridgeCatalog.forTransport(context,options.bridgeSource),bridgeSource="")
+                        }
+                        pattCommand=pattCommand+runtime.arguments(fields[0],fields[2],fields[3])
                     }
                     if(chainSocksPort!=null) {
                         require(profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/"))
@@ -343,6 +356,12 @@ class ProcessEngineAdapter(
 
             if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig)
             if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
+            if(type==EngineType.PUBLIC) {
+                val route=requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig))
+                require(chainSocksPort==null || route.transport !in setOf("udp","obfs4")) { "Choose TCP or Auto for a chained public VPN." }
+                pb.environment()["NL_TRANSPORT"]=route.transport
+                pb.environment()["NL_SERVICE_PORT"]=route.servicePort?.toString().orEmpty()
+            }
             if(type==EngineType.MASQUE || type==EngineType.PUBLIC) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             val proc = pb.start()
             activeProcess = proc

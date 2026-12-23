@@ -92,7 +92,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
         if(warp) Text(L(fa,"کشور در WARP شرط پذیرش مسیر است و تضمین نمی‌شود. برای شروع خودکار را انتخاب کن.","A WARP region is a constraint, not a guaranteed location. Start with Auto."))
         if(ps || warp) CountryMenu(fa,region,regions) { region=it }
         if(ps || mode in listOf("masque","gool","mim")) {
-            val choices=if(ps) listOf("auto","direct","cdn") else listOf("auto","h2","h3")
+            val choices=if(ps) listOf("auto","direct","cdn","conduit") else listOf("auto","h2","h3")
             ChoiceChips(choices.map { it to it.uppercase() },transport,!busy) { transport=it }
         }
         if(category=="tor") {
@@ -119,11 +119,15 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 ChoiceChips(listOf("auto" to "Auto","only" to "Relays","off" to "BridgeDB"),relay) { relay=it }
             }
             if(expanded && category=="tor" && bridges!="never") {
-                OutlinedTextField(custom.bridges,{custom=custom.copy(bridges=it.take(4096))},
-                    label={Text(L(fa,"پل دستی، یک آدرس یا obfs4 در هر خط","Custom bridges, one address or obfs4 line each"))},
+                BridgePicker(fa,custom.bridges,custom.bridgeSource) { lines,source ->
+                    custom=custom.copy(bridges=lines,bridgeSource=source)
+                    bridges="first"
+                }
+                OutlinedTextField(custom.bridges,{custom=custom.copy(bridges=it.take(4096),bridgeSource="")},
+                    label={Text(L(fa,"پل دستی، یک پل در هر خط","Custom bridges, one per line"))},
                     modifier=Modifier.fillMaxWidth(),maxLines=5)
             }
-            if(expanded && ps && transport!="direct") {
+            if(expanded && ps && transport in setOf("auto","cdn")) {
                 ToolField("CDN IPv4",custom.cdnIp) { custom=custom.copy(cdnIp=it.trim()) }
                 if(custom.cdnIp.isNotBlank()) ToolField("CDN SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
             }
@@ -132,6 +136,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 ChoiceChips(listOf("auto","turbo","balanced","thorough","verified","ironclad").map { it to it },custom.scan) { custom=custom.copy(scan=it) }
                 Text(L(fa,"نسخهٔ IP","IP version"))
                 ChoiceChips(listOf("auto","v4","v6","both").map { it to it },custom.family) { custom=custom.copy(family=it) }
+                if(mode=="wg" || mode=="masque") WarpTest(fa,mode,transport,custom,agree) { custom=custom.copy(peer=it,scan="auto",family="v4",quick=false) }
                 if(mode=="wg" || mode=="masque") ToolField(L(fa,"مقصد دستی IP:Port","Manual IP:Port"),custom.peer) { custom=custom.copy(peer=it.trim()) }
                 if(mode in setOf("masque","gool","mim")) ToolField("MASQUE SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
                 if(transport=="h2") {
@@ -186,7 +191,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                     noise=if(transport=="h2") "auto" else custom.noise,
                     fragmentSize=if(transport=="h2" && fragment) custom.fragmentSize.ifEmpty { "16-32" } else "",
                     fragmentDelay=if(transport=="h2" && fragment) custom.fragmentDelay.ifEmpty { "2-10" } else "")
-                ps && transport!="direct" && custom.cdnIp.isNotBlank() -> custom
+                ps && transport in setOf("auto","cdn") && custom.cdnIp.isNotBlank() -> custom
                 !ps && bridges!="never" -> custom.copy(bridges=custom.bridges.trim())
                 else -> RouteOptions()
             }.takeUnless { it==RouteOptions() }
@@ -201,7 +206,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
-        if(message.isNotBlank()) Text(message)
+        if(message.isNotBlank()) SignalNote(message) { message="" }
         saved.filter { it.rawConfig.startsWith("patt://$mode/") }.forEach { p ->
             TextButton(onClick={store.selectProfile(p.id)}) {
                 val detail=if('?' in p.rawConfig && PattRuntime.valid(p.rawConfig)) {

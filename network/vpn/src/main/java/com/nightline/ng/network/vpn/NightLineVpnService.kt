@@ -379,7 +379,7 @@ abstract class NightLineVpnService : VpnService() {
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
         val tcpOnly = profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC) || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
-        val useTun2Socks = options.tunBridge == "TUN2SOCKS"
+        val useTun2Socks = options.tunBridge == "TUN2SOCKS" && File(applicationInfo.nativeLibraryDir,"libnightline-tun2socks.so").isFile
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
             // DNS would simply die. Refused, not silently switched.
@@ -1118,6 +1118,7 @@ abstract class NightLineVpnService : VpnService() {
             val startRx = prevRx
             val startTx = prevTx
             var sampleAt = SystemClock.elapsedRealtime()
+            var lastUpdate=0L
             var lastStatus: String? = null
             var smoothDown=0L
             var smoothUp=0L
@@ -1171,7 +1172,7 @@ abstract class NightLineVpnService : VpnService() {
                     } else {
                         "Reconnecting · $profileName"
                     }
-                    if (status != lastStatus && updateNotification(status)) lastStatus = status
+                    if (status != lastStatus && android.os.SystemClock.elapsedRealtime()-lastUpdate>=3000L && updateNotification(status)) { lastStatus = status;lastUpdate=android.os.SystemClock.elapsedRealtime() }
                 }
             }
         }
@@ -1195,9 +1196,14 @@ abstract class NightLineVpnService : VpnService() {
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(contentPending)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setColor(0xFF198E86.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, "Stop", stopPending)
+            .addAction(0, if(resources.configuration.locales[0].language=="fa") "قطع اتصال" else "Disconnect", stopPending)
             .build()
     }
 

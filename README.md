@@ -9,9 +9,23 @@
 
 <div dir="rtl">
 
-## نایت‌لاین ۱.۰.۰
+## نایت‌لاین ۱٫۱٫۰
+
+[![Build](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml/badge.svg)](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml)
+[![Android](https://img.shields.io/badge/Android-7%2B-13A38A)](https://github.com/youdidking/NightLineNG/releases)
+[![Release](https://img.shields.io/badge/Release-1.1.0-814CD9)](https://github.com/youdidking/NightLineNG/releases/tag/v1.1.0)
 
 نایت‌لاین یک کلاینت متن‌باز برای مدیریت VPN و پروکسی در اندروید است. اشتراک‌ها و سرورهایتان را یک‌جا نگه دارید، مسیرها را روی شبکهٔ خودتان مقایسه کنید و مشخص کنید کدام برنامه‌ها از تونل عبور کنند.
+
+### تازه‌های این نسخه
+
+| بخش | کاربرد |
+| --- | --- |
+| 🌍 خانه | نقشهٔ کشور خروجی، آمار زنده و دسترسی سریع به پروتکل و مسیریابی |
+| 🧭 نودها | وقتی نود TCP پاسخ نمی‌دهد، روش‌ها را به‌ترتیب آزمایش و بهترین نتیجهٔ تأییدشده را ذخیره کنید. |
+| 🧅 Tor | در تنظیمات پل‌ها، فهرست عمومی را تازه کنید یا پل دستی وارد کنید. برای obfs4 و WebTunnel، پل‌های پاسخ‌گو را به ترتیب سرعت ببینید. |
+| ⚡ WARP | در بخش پیشرفتهٔ WG یا MASQUE، پس از ثبت کلید، مقصدهای پیشنهادی را مقایسه کنید. |
+| 🔗 انتقال | خروجی URI، Base64، WireGuard و JSON سفارشی را از منوی نود بگیرید. لینک دارای کلید خصوصی را فقط به دستگاه مورد اعتماد منتقل کنید. |
 
 ### شروع سریع
 
@@ -40,6 +54,12 @@
 تست **TCP** زمان برقراری ارتباط با سرور را می‌سنجد. تست **HTTP 204** زمان ارسال درخواست تا دریافت اولین بایت پاسخ معتبر را از داخل تونل می‌سنجد. زمان برقراری SOCKS و TLS در این عدد نیست. برای مسیرهایی مثل سایفون و Tor از «اتصال و تست» استفاده کنید. در تنظیمات می‌توانید تعداد نمونه‌ها، مهلت تست و بازیابی خودکار تونل را انتخاب کنید.
 
 برای تنظیم دستی پل‌های Tor، مقصد WARP یا نام سرور MASQUE، بخش پیشرفتهٔ همان روش را باز کنید. گزینه‌های در دسترس به نسخهٔ اندروید و پروتکل انتخابی بستگی دارند.
+
+**فهرست پل‌ها** · با باز کردن تنظیمات پیشرفته یا شروع اتصال با فهرست پویا، اگر از آخرین دریافت ۲۴ ساعت گذشته باشد، برنامه در پس‌زمینه برای تازه‌سازی فهرست تلاش می‌کند. در صورت قطع اینترنت، آخرین فهرست سالم روی دستگاه باقی می‌ماند. «استفاده از فهرست پویا» به‌روزرسانی‌ها را هنگام اتصال بعدی در نظر می‌گیرد. پل‌های انتخاب‌شده به‌صورت دستی ثابت می‌مانند.
+
+**مسیریابی ایران** · در حالت مستقیم، ترافیک مقصدهای ایرانی خارج از تونل می‌رود. در حالت مسدودسازی، دسترسی به آن‌ها محدود می‌شود. برای AmneziaWG و کانفیگ‌های خام، قواعد داخل پروفایل ملاک هستند.
+
+**نسخهٔ سبک** · در اجرای دستی GitHub Actions گزینهٔ `light` را فعال کنید. این خروجی از HEV استفاده می‌کند و دو جزء Concord و tun2socks را ندارد. خروجی پیش‌فرض کامل است.
 
 ### نمای برنامه
 
@@ -91,6 +111,6 @@
 <details>
 <summary>Credits</summary>
 
-[Hiddify](https://github.com/hiddify/hiddify-app) · [v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+[InviZible Pro](https://github.com/gedsh/InviZible) · [Orbot](https://github.com/guardianproject/orbot-android) · [Hiddify](https://github.com/hiddify/hiddify-app) · [v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
 
 </details>

@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 /** Only explicit, bounded settings are accepted. No shell parsing or user-provided command lines. */
 object PattRuntime {
     val modes = listOf("psiphon","tor","wg","masque","gool","gool-classic","mim")
-    private val pattern = Regex("patt://(psiphon|tor|wg|masque|gool|gool-classic|mim)/(auto|[A-Z]{2})/(auto|direct|cdn|h2|h3)/(auto|first|never)")
+    private val pattern = Regex("patt://(psiphon|tor|wg|masque|gool|gool-classic|mim)/(auto|[A-Z]{2})/(auto|direct|cdn|conduit|h2|h3)/(auto|first|never)")
     private val extras=Regex("([01])/([01])/([01])/(auto|on|off)/(auto|only|off)/(90|180|300)/(auto|alternate)")
     fun valid(raw:String):Boolean {
         val base=raw.substringBefore('?')
@@ -19,7 +19,7 @@ object PattRuntime {
         if(base!=raw && !extras.matches(raw.substringAfter('?'))) return false
         val (mode,region,transport,bridge)=match.destructured
         return when(mode) {
-            "psiphon" -> transport in setOf("auto","direct","cdn") && bridge=="auto"
+            "psiphon" -> transport in setOf("auto","direct","cdn","conduit") && bridge=="auto"
             "tor" -> transport=="auto" && region=="auto"
             else -> bridge=="auto" && transport in setOf("auto","h2","h3") && base==raw
         }
@@ -31,6 +31,10 @@ object PattRuntime {
     fun overlay(raw:String):String {
         val o=options(raw)
         return buildJsonObject {
+            val method=raw.substringBefore('?').split('/').getOrNull(4)
+            if(method=="conduit") putJsonArray("LimitTunnelProtocols") {
+                com.nightline.ng.engines.api.PsiphonSettings.protocolGroups.getValue("conduit").forEach { add(it) }
+            }
             put("EstablishTunnelTimeoutSeconds",o[5].toInt())
             if(o[0]=="1") put("AggressiveEstablishment",true)
             if(o[1]=="1") put("NetworkLatencyMultiplierLambda",0.1)
@@ -49,8 +53,8 @@ object PattRuntime {
             "--bind","127.0.0.1:$port","--log-level","info")
         when(mode) {
             "psiphon" -> {
-                require(transport in listOf("auto","direct","cdn"))
-                args.addAll(listOf("--psiphon-only","--psiphon-mode",transport))
+                require(transport in listOf("auto","direct","cdn","conduit"))
+                args.addAll(listOf("--psiphon-only","--psiphon-mode",if(transport=="conduit") "auto" else transport))
                 if(o[3]!="auto") args.addAll(listOf("--psiphon-tactics",if(o[3]=="on") "1" else "0"))
                 if(o[2]=="0") {
                 val entries=File(home(context),"servers.txt")

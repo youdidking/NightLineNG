@@ -117,6 +117,6 @@ internal fun ImportRules(store:NightLineStore,fa:Boolean) {
                 }
             }) {Text(L(fa,"افزودن","Append")+" · "+draft.size)}
         }
-        if(message.isNotEmpty()) Text(message)
+        if(message.isNotEmpty()) SignalNote(message) { message="" }
     }
 }

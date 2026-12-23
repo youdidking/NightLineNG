@@ -45,7 +45,7 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
             else RouteInfo("Firefox VPN",it.mode.uppercase(),it.choice.replace("auto","Auto"),"—")
     }
     PublicRoute.parse(raw)?.let {
-        return RouteInfo(engine,it.name,if(it.tcpOnly) "HTTPS" else "OpenVPN",it.region.ifEmpty { "Auto" })
+        return RouteInfo(engine,it.name,if(it.tcpOnly) "HTTPS" else "OpenVPN · "+it.transport.uppercase(),it.servicePort?.toString() ?: "Auto")
     }
     if(raw=="nightline:dns") return RouteInfo(engine,"DNS","DoH","—")
     if(scheme=="patt" && PattRuntime.valid(raw)) {

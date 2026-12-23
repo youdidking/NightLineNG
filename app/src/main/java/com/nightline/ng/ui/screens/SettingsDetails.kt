@@ -192,7 +192,7 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
         }
         if (message != null) {
             Spacer(modifier = Modifier.height(NL.space8))
-            Text(message!!, style = MaterialTheme.typography.bodyMedium)
+            SignalNote(message.orEmpty()) { message=null }
         }
         if (log != null) {
             Spacer(modifier = Modifier.height(NL.space8))
@@ -330,7 +330,7 @@ internal fun WireGuardSettings(store: NightLineStore, settings: AppSettings) {
         ) { Text(L(isFa, "ساخت و ذخیره", "Build and save")) }
         if (message != null) {
             Spacer(modifier = Modifier.height(NL.space8))
-            Text(message!!, style = MaterialTheme.typography.bodySmall)
+            SignalNote(message.orEmpty()) { message=null }
         }
     }
 }
@@ -409,7 +409,7 @@ internal fun EndpointSettings(
         }
         if (message != null) {
             Spacer(modifier = Modifier.height(NL.space8))
-            Text(message!!, style = MaterialTheme.typography.bodySmall)
+            SignalNote(message.orEmpty()) { message=null }
         }
     }
 
@@ -782,7 +782,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
             OutlinedButton(onClick={store.selectProfile(profile.id)}) { Text(profile.label+" · "+nodeDescriptor(profile,isFa)+detail) }
         }
     }
-    if (message != null) Text(message!!, style = MaterialTheme.typography.bodyMedium)
+    if (message != null) SignalNote(message.orEmpty()) { message=null }
 }
 
 // Build revisions from the pinned workflow. Reading this list must never
