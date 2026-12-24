@@ -1,11 +1,11 @@
 {
   "geoip.dat": [
-    "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/download/202612160041/geoip.dat",
-    "2ad3bd15b39e8c33173c303279da9899d8e6d930d2cea95aa05f5e72c4631670"
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/eb954665c49178a277792e20f958be2600c6a2c8/geoip.dat",
+    "f1fc2cb75ceaa04cbcf1ced25cd9ebb2d289450b73a5bc61895cfbdfe7e5bbbc"
   ],
   "geosite.dat": [
-    "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/download/202612160041/geosite.dat",
-    "96bc41be4a072b588eb13a45499e7c2ad938ba8ef45b9b6f1db55895b09e126b"
+    "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/eb954665c49178a277792e20f958be2600c6a2c8/geosite.dat",
+    "7a179cab45488f4f81cbfac37de04df45e6f8b9c9e8d12fb71d6cb4d339b5aab"
   ],
   "geoip-phishing.srs": [
     "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/cc9b8ed1a1c3da04c27a8e76d4acbf23304f7c12/geoip-phishing.srs",
