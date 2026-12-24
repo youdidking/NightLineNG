@@ -1,6 +1,7 @@
 """Recompress the same split without replacing any app content or changing its signer."""
 import ctypes as C
 import glob
+from functools import lru_cache
 import hashlib
 import os
 from pathlib import Path
@@ -61,6 +62,37 @@ def repack(source, dest):
         out.write(directory)
         out.write(struct.pack('<4s4H2IH', b'PK\x05\x06',0,0,count,count,len(directory),pos,0))
 
+@lru_cache(maxsize=1)
+def debug_signer():
+    """Ask the same Android Gradle plugin that signed both split APKs."""
+    try:
+        report = subprocess.run(
+            ['gradle', '--console=plain', '-PcompactArtifact', ':app:signingReport'],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True,
+            text=True, timeout=120, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    fields = {}
+    for line in report.splitlines():
+        key, sep, value = line.strip().partition(':')
+        if not sep:
+            continue
+        if key == 'Variant':
+            if fields.get('Variant') == 'debug':
+                break
+            fields = {}
+        fields[key] = value.strip()
+    fingerprint = fields.get('SHA-256', '').replace(':', '').lower()
+    store = Path(fields.get('Store', ''))
+    alias = fields.get('Alias', '')
+    if (fields.get('Variant') == 'debug' and fields.get('Config') == 'debug'
+            and alias.lower() == 'androiddebugkey' and store.is_absolute()
+            and store.is_file() and re.fullmatch('[a-f0-9]{64}', fingerprint)):
+        return str(store), alias, fingerprint
+    return None
+
+
 def optimize(path):
     apk = Path(path)
     tools = max((Path(p).parent for p in glob.glob(os.environ['ANDROID_HOME']+'/build-tools/*/apksigner')
@@ -71,11 +103,22 @@ def optimize(path):
         output = subprocess.check_output([signer,'verify','--print-certs',file],text=True)
         return re.findall(r'certificate SHA-256 digest: ([0-9a-fA-F]+)',output)
     original = cert(apk)
+    if not original:
+        raise ValueError('Missing verified signer for ' + apk.name)
+    subprocess.run([align,'-c','4',apk],check=True)
     env = os.environ.copy()
     ks = env.get('NIGHTLINE_KEYSTORE_PATH')
     if not ks:
-        ks = str(Path(env.get('ANDROID_USER_HOME',Path.home()/'.android'))/'debug.keystore')
-        env.update(NIGHTLINE_KEY_ALIAS='androiddebugkey',NIGHTLINE_KEYSTORE_PASSWORD='android',NIGHTLINE_KEY_PASSWORD='android')
+        if not apk.name.endswith('-debug.apk') or apk.parent.name != 'debug':
+            raise ValueError('Explicit keystore required for non-debug APKs')
+        debug = debug_signer()
+        if debug is None or original != [debug[2]]:
+            print(f'::warning::{apk.name}: matching debug key unavailable. Keeping the verified Gradle APK.')
+            return
+        ks, alias, _ = debug
+        env.update(NIGHTLINE_KEY_ALIAS=alias,NIGHTLINE_KEYSTORE_PASSWORD='android',NIGHTLINE_KEY_PASSWORD='android')
+    elif not Path(ks).is_file():
+        raise FileNotFoundError('Configured signing keystore is missing')
     with tempfile.TemporaryDirectory(dir=apk.parent) as tmp:
         raw, aligned, final = (Path(tmp)/s for s in ['raw.apk','aligned.apk','final.apk'])
         repack(apk,raw)
@@ -84,7 +127,7 @@ def optimize(path):
             '--ks-pass','env:NIGHTLINE_KEYSTORE_PASSWORD','--key-pass','env:NIGHTLINE_KEY_PASSWORD',
             '--v4-signing-enabled','false','--out',final,aligned],env=env,check=True)
         subprocess.run([align,'-c','4',final],check=True)
-        if not original or original != cert(final) or contents(apk)!=contents(final):
+        if original != cert(final) or contents(apk)!=contents(final):
             raise ValueError('Signer or app contents changed')
         before, after = apk.stat().st_size,final.stat().st_size
         print(f'{apk.name}: {before:,} -> {min(before,after):,} bytes')
