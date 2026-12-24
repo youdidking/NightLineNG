@@ -28,7 +28,7 @@ internal fun ProgressPanel(fa:Boolean,engine:String,reduced:Boolean) {
     Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(if(step.recovering) L(fa,"اتصال مجدد","Reconnecting") else engine,style=MaterialTheme.typography.labelLarge)
+                Text(if(step.recovering) L(fa,"اتصال مجدد","Reconnecting") else engine,style=MaterialTheme.typography.labelLarge,modifier=Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text("≈ ${step.percent}%",style=MaterialTheme.typography.titleSmall)
             }
             LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())

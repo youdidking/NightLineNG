@@ -76,7 +76,7 @@ class ProcessEngineAdapter(
             "geoip.dat", "geosite.dat", "geosite-ir.srs", "geoip-ir.srs",
             "geosite-category-ads-all.srs", "geosite-malware.srs", "geosite-phishing.srs",
             "geosite-cryptominers.srs", "geoip-malware.srs", "geoip-phishing.srs"
-        ).forEach { fileName ->
+        ).filter { if(type==EngineType.XRAY) it.endsWith(".dat") else it.endsWith(".srs") }.forEach { fileName ->
             val target = File(rulesDir, fileName)
             if (!target.exists() || target.length() == 0L) {
                 runCatching {

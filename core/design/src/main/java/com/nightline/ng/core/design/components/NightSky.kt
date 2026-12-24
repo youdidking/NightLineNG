@@ -71,20 +71,21 @@ fun NightSky(
     }
     val reveal = animateFloatAsState(if (active) 1f else 0f,
         tween(if (reducedMotion) 0 else 850), label = "horizon")
-    val height by animateDpAsState(if (busy) 194.dp else if (active) 194.dp else 214.dp,
-        tween(if (reducedMotion) 0 else 400), label = "skyHeight")
+    // Reserve room for the label independently of the circular scene.
+    val height = 220.dp
     val stars = remember {
         val rng = kotlin.random.Random(17)
         List(54) { Triple(rng.nextFloat(), rng.nextFloat() * .69f, rng.nextFloat()) }
     }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(28.dp)),
         contentAlignment = Alignment.Center
     ) {
+        val radius = minOf((height - 50.dp) * .31f, maxWidth * .30f)
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
-            val origin = Offset(w / 2, h / 2 - 17.dp.toPx())
+            val origin = Offset(w / 2, h / 2 - 20.dp.toPx())
             val sunlight = reveal.value
             when (style) {
                 AppThemeStyle.FRONTIER_DUSK -> frontier(sunlight)
@@ -144,10 +145,10 @@ fun NightSky(
             }
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, ink),
                 startY = .73f * h, endY = .92f*h))
-            val r = min(h * .327f, w * .44f)
+            val r = radius.toPx()
             drawCircle(Brush.radialGradient(listOf(tint.copy(.38f),tint.copy(.09f),Color.Transparent),
-                center=origin,radius=r*2.35f),r*2.35f,origin)
-            drawCircle(tint.copy(.13f),r*1.41f,origin,style=Stroke(r*.21f))
+                center=origin,radius=r*1.63f),r*1.63f,origin)
+            drawCircle(tint.copy(.13f),r*(1.32f+.08f*sunlight),origin,style=Stroke(r*.21f))
             drawCircle(tint.copy(.24f),r*1.21f,origin,style=Stroke(1.dp.toPx()))
             drawCircle(ink.copy(.36f), r, origin)
             drawCircle(tint.copy(.14f), r * .89f, origin)
@@ -156,8 +157,8 @@ fun NightSky(
         }
         // Isolate the moving marker from the static scene during connection.
         Canvas(Modifier.matchParentSize()) {
-            val origin = Offset(size.width / 2, size.height / 2 - 17.dp.toPx())
-            val r = min(size.height * .327f, size.width * .44f)
+            val origin = Offset(size.width / 2, size.height / 2 - 20.dp.toPx())
+            val r = radius.toPx()
             val angle = orbit.value
             drawArc(tint, angle - 62, 62f, false, origin - Offset(r, r), Size(2*r, 2*r),
                 style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
@@ -168,20 +169,20 @@ fun NightSky(
         }
         Surface(
             onClick = onClick, enabled = enabled, shape = CircleShape, color = Color.Transparent,
-            modifier = Modifier.offset(y = (-17).dp).size(height * .497f)
+            modifier = Modifier.offset(y = (-20).dp).size(radius * 1.65f)
                 .semantics { contentDescription = action; role = Role.Button }
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Canvas(Modifier.matchParentSize()) {
                     drawCircle(Brush.linearGradient(
-                        if (active) listOf(lerp(tint,Color.White,.64f), tint, lerp(tint,ink,.2f))
-                        else listOf(lerp(ink,tint,.24f), lerp(ink,tint,.055f),ink)
+                        listOf(lerp(lerp(ink,tint,.24f),lerp(tint,Color.White,.64f),reveal.value),
+                            lerp(ink,tint,.055f+.945f*reveal.value),lerp(ink,tint,.8f*reveal.value))
                     ))
                     drawCircle(tint.copy(.85f), size.minDimension / 2 - 1.dp.toPx(),
                         style = Stroke(1.6.dp.toPx()))
                 }
-                Icon(Icons.Rounded.PowerSettingsNew, null, Modifier.size(height * .218f),
-                    tint = if (active) ink else tint)
+                Icon(Icons.Rounded.PowerSettingsNew, null, Modifier.size(radius * .82f),
+                    tint = lerp(tint,ink,reveal.value))
             }
         }
         Text(action, color = Color.White, style = MaterialTheme.typography.titleMedium,

@@ -251,7 +251,8 @@ private fun NightLineApp(
                                 Image(painterResource(R.drawable.ic_brand), null, Modifier.size(36.dp).padding(5.dp),
                                     colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary))
                             }
-                            val brand = MaterialTheme.typography.headlineSmall
+                            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                            val brand = MaterialTheme.typography.titleMedium
                             Text("NightLineNG", style = when (LocalNightStyle.current) {
                                 AppThemeStyle.FRONTIER_DUSK -> brand.copy(fontFamily = RyeLogoFamily,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)
@@ -259,7 +260,11 @@ private fun NightLineApp(
                                 else -> brand
                             },
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            if(currentRoute==MainTab.HOME.route) Text("v"+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelSmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
+                        if(currentRoute==MainTab.HOME.route) com.nightline.ng.ui.screens.RepositoryButton(settings.reducedMotion)
                         Surface(
                             shape = CircleShape,
                             color = when (connState) {
@@ -291,7 +296,7 @@ private fun NightLineApp(
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
                         onClick = {
-                            if(shortcut) { shortcut=false;settingsPage=SettingsPage.ROOT }
+                            if(shortcut || tab==MainTab.SETTINGS) { shortcut=false;settingsPage=SettingsPage.ROOT }
                             if(currentRoute==tab.route) {
                                 if(tab==MainTab.SETTINGS) settingsPage=SettingsPage.ROOT
                             } else navController.navigate(tab.route) {
@@ -387,9 +392,16 @@ private fun NightLineApp(
                         onOpenEngine = { page ->
                             shortcut=true
                             settingsPage = page
-                            navController.navigate(MainTab.SETTINGS.route) { launchSingleTop = true }
+                            navController.navigate(MainTab.SETTINGS.route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState=true }
+                                launchSingleTop=true
+                            }
                         },
-                        onOpenNodes = { navController.navigate(MainTab.NODES.route) }
+                        onOpenNodes = { navController.navigate(MainTab.NODES.route) {
+                            popUpTo(navController.graph.startDestinationId) { saveState=true }
+                            launchSingleTop=true
+                            restoreState=true
+                        } }
                     )
                 }
                 composable(MainTab.NODES.route) {
@@ -412,6 +424,12 @@ private fun NightLineApp(
                 composable(MainTab.SETTINGS.route) {
                     SettingsScreen(
                         initialPage = settingsPage,
+                        easyConnect = { node ->
+                            shortcut=false
+                            settingsPage=SettingsPage.ROOT
+                            navController.popBackStack(MainTab.HOME.route,false)
+                            connect(node,false)
+                        },
                         onPage = { target ->
                             settingsPage=target
                             if(shortcut && target==SettingsPage.ROOT) {

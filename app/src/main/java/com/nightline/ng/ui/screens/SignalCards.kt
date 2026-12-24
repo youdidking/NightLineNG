@@ -10,7 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +49,7 @@ internal fun SignalNote(text:String,clear:()->Unit) {
 private data class Atlas(val dots:List<Offset>,val pins:Map<String,Offset>)
 
 @Composable
-internal fun ExitMap(country:String?,reduced:Boolean) {
+internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false) {
     val ctx=LocalContext.current.applicationContext
     val atlas by produceState<Atlas?>(null,ctx) {
         value=withContext(Dispatchers.IO) {
@@ -66,26 +69,67 @@ internal fun ExitMap(country:String?,reduced:Boolean) {
     val data=atlas ?: return
     val mark=data.pins[country.orEmpty()]
     val colors=MaterialTheme.colorScheme
-    val pulse=remember { Animatable(1f) }
-    LaunchedEffect(mark,reduced) {
-        pulse.snapTo(1f)
-        if(mark!=null && !reduced) repeat(3) { pulse.snapTo(0f);pulse.animateTo(1f,tween(950)) }
-    }
-    Box(Modifier.fillMaxWidth().aspectRatio(2.42f)) {
-        Canvas(Modifier.matchParentSize()) {
-            val scale=size.width/124f
-            val start=Offset(2*scale,(size.height-48*scale)/2)
-            drawRoundRect(Brush.horizontalGradient(listOf(colors.primary.copy(.12f),colors.tertiary.copy(.12f))),
-                cornerRadius=androidx.compose.ui.geometry.CornerRadius(15.dp.toPx()))
-            data.dots.forEach { drawCircle(colors.onSurface.copy(.27f),scale*.36f,start+it*scale) }
+    val sweep=remember { Animatable(0f) }
+    val wave=remember { Animatable(1f) }
+    LaunchedEffect(mark,reduced,searching) {
+        sweep.snapTo(if(reduced || !searching && mark==null) 1f else 0f)
+        wave.snapTo(1f)
+        if(!reduced && searching) {
+            while(true) {
+                sweep.animateTo(1f,tween(1550,easing=LinearEasing))
+                sweep.snapTo(0f)
+            }
+        } else if(!reduced && mark!=null) {
+            sweep.animateTo(1f,tween(760,easing=FastOutSlowInEasing))
+            repeat(3) { wave.snapTo(0f);wave.animateTo(1f,tween(1150,easing=LinearEasing)) }
         }
-        if(mark!=null) Canvas(Modifier.matchParentSize()) {
-            val unit=size.width/124f
-            val pos=Offset(2*unit,(size.height-48*unit)/2)+mark*unit
-            drawCircle(colors.primary.copy(.55f*(1-pulse.value)),(6+11*pulse.value).dp.toPx(),pos)
-            drawCircle(colors.surface,6.dp.toPx(),pos)
-            drawCircle(colors.primary,4.dp.toPx(),pos)
-            drawCircle(colors.tertiary,9.dp.toPx(),pos,style=Stroke(1.dp.toPx()))
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(2.12f).clip(RoundedCornerShape(20.dp))) {
+        Canvas(Modifier.matchParentSize()) {
+            val scale=size.width/133f
+            val start=Offset(6.5f*scale,(size.height-48*scale)/2)
+            drawRect(Brush.linearGradient(listOf(colors.surfaceContainer,lerp(colors.surface,colors.primary,.14f),
+                lerp(colors.surface,colors.tertiary,.12f))))
+            for(i in 0..6) {
+                val y=start.y+i*8*scale
+                drawLine(colors.onSurface.copy(.055f),Offset(0f,y),Offset(size.width,y),.7.dp.toPx())
+            }
+            data.dots.forEach {
+                val p=start+it*scale
+                val side=scale*.79f
+                drawRoundRect(lerp(colors.primary,colors.secondary,it.y/48f).copy(.62f),
+                    p-Offset(side/2,side/2),Size(side,side),androidx.compose.ui.geometry.CornerRadius(side*.28f))
+            }
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val unit=size.width/133f
+            val origin=Offset(6.5f*unit,(size.height-48*unit)/2)
+            val t=sweep.value
+            if(searching && !reduced) {
+                val x=(1.4f*t-.2f)*size.width
+                drawRect(Brush.horizontalGradient(listOf(Color.Transparent,colors.primary.copy(.19f),Color.Transparent),
+                    x-size.width*.18f,x+size.width*.18f))
+                drawLine(colors.primary.copy(.6f),Offset(x,0f),Offset(x,size.height),1.dp.toPx())
+            }
+            if(mark!=null && !searching) {
+                val dest=origin+mark*unit
+                val from=Offset(if(dest.x>center.x) 0f else size.width,size.height*.68f)
+                val ctrl=Offset((from.x+dest.x)*.5f,unit*2)
+                val path=Path().apply { moveTo(from.x,from.y);quadraticBezierTo(ctrl.x,ctrl.y,dest.x,dest.y) }
+                val meter=PathMeasure().apply { setPath(path,false) }
+                val trail=Path()
+                meter.getSegment(0f,meter.length*t,trail,true)
+                drawPath(trail,Brush.linearGradient(listOf(colors.secondary.copy(.14f),colors.primary),from,dest),
+                    style=Stroke(1.7.dp.toPx(),cap=StrokeCap.Round))
+                val tip=if(t>=1f) dest else meter.getPosition(meter.length*t)
+                if(tip.isSpecified) {
+                    val r=minOf(15.dp.toPx(),unit*5.7f)
+                    drawCircle(colors.primary.copy(.36f*(1-wave.value)),r*(.4f+.6f*wave.value),tip)
+                    drawCircle(colors.surface,r*.45f,tip)
+                    drawCircle(colors.primary,r*.32f,tip)
+                    drawCircle(colors.tertiary,r*.65f,tip,style=Stroke(1.dp.toPx()))
+                }
+            }
         }
     }
 }
@@ -107,4 +151,23 @@ internal fun RouteTiles(fa:Boolean,protocol:String,route:String,open:()->Unit,ro
             }
         }
     }
+}
+
+@Composable
+internal fun RepositoryButton(reduced:Boolean,full:Boolean=false) {
+    val handler=androidx.compose.ui.platform.LocalUriHandler.current
+    val scale=remember { Animatable(if(reduced) 1f else .82f) }
+    LaunchedEffect(reduced) {
+        if(reduced) scale.snapTo(1f) else scale.animateTo(1f,spring(dampingRatio=.68f,stiffness=250f))
+    }
+    val open:()->Unit={ runCatching { handler.openUri("https://github.com/youdidking/NightLineNG") };Unit }
+    val icon:@Composable ()->Unit={
+        Icon(androidx.compose.ui.res.painterResource(com.nightline.ng.R.drawable.ic_repository),"GitHub",
+            Modifier.size(23.dp).graphicsLayer { scaleX=scale.value;scaleY=scale.value })
+    }
+    if(full) FilledTonalButton(onClick=open,modifier=Modifier.fillMaxWidth()) {
+        icon()
+        Spacer(Modifier.width(10.dp))
+        Text("NightLineNG · GitHub")
+    } else IconButton(onClick=open) { icon() }
 }

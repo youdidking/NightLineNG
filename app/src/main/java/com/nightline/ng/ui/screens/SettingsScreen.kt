@@ -70,7 +70,7 @@ import kotlinx.coroutines.withContext
  * hidden behind an "advanced" fold and no page explains itself.
  */
 internal enum class SettingsPage {
-    ROOT, CONNECTION, GROUPS, SYSTEM_VPN, HEALTH, CORE, ROUTING, PER_APP, AUTOMATION,
+    ROOT, CONNECTION, GROUPS, HEALTH, CORE, ROUTING, PER_APP, AUTOMATION,
     MASQUE, WIREGUARD, TOR_AETHER, AETHER, FIREFOX, VEC, PUBLIC, PSIPHON, SCANNER, PANEL_INSTALLER,
     APPEARANCE, LOGS, ENGINES, BACKUP, ABOUT
 }
@@ -82,6 +82,7 @@ internal fun SettingsScreen(
     connectionState: ConnectionState,
     engineManager: MultiCoreEngineManager,
     initialPage: SettingsPage = SettingsPage.ROOT,
+    easyConnect:(com.nightline.ng.engines.api.ProfileConfig)->Unit,
     onPage:(SettingsPage)->Unit
 ) {
     val isFa = settings.isPersian
@@ -92,7 +93,6 @@ internal fun SettingsScreen(
     fun title(target: SettingsPage): String = when (target) {
         SettingsPage.ROOT -> L(isFa, "تنظیمات", "Settings")
         SettingsPage.GROUPS -> L(isFa,"گروه و زنجیرهٔ Xray","Xray groups and chains")
-        SettingsPage.SYSTEM_VPN -> "IKEv2 / IPsec · AnyConnect"
         SettingsPage.HEALTH -> L(isFa,"وضعیت دستگاه","Device health")
         SettingsPage.CONNECTION -> L(isFa, "اتصال", "Connection")
         SettingsPage.CORE -> L(isFa, "تنظیمات هسته‌ها", "Core settings")
@@ -156,14 +156,13 @@ internal fun SettingsScreen(
                 when (page) {
                     SettingsPage.ROOT -> SettingsIndex(settings, ::title) { onPage(it) }
                     SettingsPage.GROUPS -> GroupBuilder(store, isFa)
-                    SettingsPage.SYSTEM_VPN -> PlatformVpn(isFa, connectionState)
                     SettingsPage.HEALTH -> DeviceHealth(isFa)
                     SettingsPage.CONNECTION -> ConnectionSettings(store, settings)
                     SettingsPage.CORE -> CoreSettings(store, settings)
                     SettingsPage.ROUTING -> RoutingSettings(store, settings)
                     SettingsPage.AUTOMATION -> AutomationSettings(store, settings, connectionState)
                     SettingsPage.APPEARANCE -> AppearanceSettings(store, settings)
-                    SettingsPage.MASQUE -> MasqueSettings(store, settings)
+                    SettingsPage.MASQUE -> MasqueSettings(store, settings,easyConnect)
                     SettingsPage.WIREGUARD -> WireGuardSettings(store, settings)
                     SettingsPage.TOR_AETHER -> TorAetherSettings(store, settings)
                     SettingsPage.FIREFOX -> ExtraSettings(store,isFa,true)
@@ -221,7 +220,6 @@ private fun SettingsIndex(
             SettingsPage.VEC to L(isFa,"روش‌های اتصال TCP","TCP connection methods"),
             SettingsPage.PUBLIC to "Riseup · Opera · VeePN · VPN Gate",
             SettingsPage.GROUPS to null,
-            SettingsPage.SYSTEM_VPN to null
         ),
         L(isFa,"ابزارها و عیب‌یابی","Tools and diagnostics") to listOf(
             SettingsPage.SCANNER to null,
@@ -265,11 +263,9 @@ private fun SettingsIndex(
         NLCard {
             rows.forEachIndexed { index, (target, value) ->
                 if (index > 0) HorizontalDivider()
-                NavRow(title(target), value, leading = if (target in setOf(SettingsPage.PSIPHON,SettingsPage.FIREFOX,SettingsPage.VEC,SettingsPage.PUBLIC,
-                    SettingsPage.WIREGUARD,SettingsPage.TOR_AETHER,SettingsPage.AETHER,SettingsPage.MASQUE,
-                    SettingsPage.GROUPS,SettingsPage.ROUTING,SettingsPage.AUTOMATION,SettingsPage.SYSTEM_VPN)) {
-                    { RouteGlyph(target,Modifier.padding(end = NL.space12).size(26.dp)) }
-                } else null) { open(target) }
+                NavRow(title(target), value, leading = {
+                    RouteGlyph(target,Modifier.padding(end = NL.space12).size(24.dp))
+                }) { open(target) }
             }
         }
     }

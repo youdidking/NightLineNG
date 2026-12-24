@@ -65,7 +65,7 @@ class HomeUiTest {
                 NightLineTheme {
                     when (page.intValue) {
                         0 -> GroupBuilder(store,true)
-                        1 -> PlatformVpn(false,ConnectionState.DISCONNECTED)
+                        1 -> TorAetherSettings(store,AppSettings())
                         2 -> DeviceHealth(true)
                         3 -> ImportRules(store,false)
                         else -> DavBackup(store,true,true) {}

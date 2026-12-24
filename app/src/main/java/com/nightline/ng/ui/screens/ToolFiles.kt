@@ -103,7 +103,11 @@ internal fun ImportRules(store:NightLineStore,fa:Boolean) {
             Text(L(fa,"انتخاب TXT","Choose TXT"))
         }
         if(draft.isNotEmpty()) {
-            Text(draft.take(4).joinToString("\n"))
+            draft.take(4).forEachIndexed { index,rule ->
+                androidx.compose.material3.ListItem(headlineContent={ Text(rule) },leadingContent={
+                    Text((index+1).toString(),color=androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                })
+            }
             Button(onClick={
                 val current=store.settings.value
                 val old=when(target) {"proxy"->current.customProxy; "direct"->current.customDirect; else->current.customBlock}

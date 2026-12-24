@@ -50,7 +50,6 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         }
     }
     var pick by remember { mutableStateOf(false) }
-    var credits by remember { mutableStateOf(false) }
     val ctx=LocalContext.current.applicationContext
     var accounts by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
@@ -76,7 +75,6 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         }
     }
     var status by remember(choice,mode,param,mask,jitter,tls,if(fox) null else target?.id) { mutableStateOf("") }
-    val uri=LocalUriHandler.current
     val route=when {
         fox -> ExtraRoute("firefox",choice,mode,param)
         mask!="off" -> ExtraRoute("vec",mask,"fixed","preset")
@@ -131,7 +129,6 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
             ChoiceChips(listOf("0","10","20","40").map { it to it },jitter) { jitter=it }
             ChoiceChips(listOf("normal" to L(fa,"TLS عادی","Default TLS"),"single" to L(fa,"یک رکورد TLS","Single TLS record")),tls) { tls=it }
             }
-            TextButton(onClick={credits=true}) { Text(L(fa,"سازنده و مجوز VEC","VEC credits and licence")) }
         }
         if(!fox) {
             fun applyToNode(value:String?) {
@@ -183,13 +180,6 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 }
             }})
     }
-    if(credits) AlertDialog(onDismissRequest={credits=false},title={Text("VEC · AGPL-3.0")},
-        text={Column {
-            Text("Alan-RIP-Dpi VEC Engine by DrAlanK")
-            Text(L(fa,"نسخهٔ تطبیق‌یافته برای NightLineNG","Adapted for NightLineNG"))
-            TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("DrAlanK (Alan-RIP-Dpi)") }
-            TextButton(onClick={runCatching { uri.openUri("https://github.com/youdidking/NightLineNG") }}) { Text("NightLineNG · Source") }
-        }},confirmButton={TextButton(onClick={credits=false}) { Text(L(fa,"بستن","Close")) }})
     remove?.let { row ->
         AlertDialog(onDismissRequest={remove=null},title={Text(L(fa,"حذف حساب از دستگاه؟","Remove account from device?"))},
             text={Text(row.email)},dismissButton={TextButton(onClick={remove=null}) { Text(L(fa,"لغو","Cancel")) }},
@@ -296,4 +286,18 @@ private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
             TextButton(enabled=!busy && (if(session.isEmpty()) email.isNotBlank() && password.isNotEmpty() else step=="need_email_link" || answer.isNotBlank()),
                 onClick={submit()}) { Text(L(fa,"ادامه","Continue")) }
         },dismissButton={ TextButton(onClick=close) { Text(L(fa,"لغو","Cancel")) } })
+}
+
+@Composable
+internal fun SoftwareLicenses(fa:Boolean) {
+    var credits by remember { mutableStateOf(false) }
+    val uri=LocalUriHandler.current
+    TextButton(onClick={credits=true}) { Text(L(fa,"مجوزهای نرم‌افزار","Software licences")) }
+    if(credits) AlertDialog(onDismissRequest={credits=false},title={Text("VEC · AGPL-3.0")},
+        text={Column {
+            Text("Alan-RIP-Dpi VEC Engine by DrAlanK")
+            Text(L(fa,"نسخهٔ تطبیق‌یافته برای NightLineNG","Adapted for NightLineNG"))
+            TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("DrAlanK (Alan-RIP-Dpi)") }
+            TextButton(onClick={runCatching { uri.openUri("https://github.com/youdidking/NightLineNG") }}) { Text("NightLineNG · Source") }
+        }},confirmButton={TextButton(onClick={credits=false}) { Text(L(fa,"بستن","Close")) }})
 }

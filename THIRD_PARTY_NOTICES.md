@@ -93,3 +93,9 @@ previous ARM packages. Rule updates are pinned in tools/rules.json. See tools/pr
 - Public Tor bootstrap data from [Orbot](https://github.com/guardianproject/orbot-android/blob/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json). The catalog also checks the upstream default branch for updates.
 - [InviZible Pro](https://github.com/gedsh/InviZible/tree/316652f03e7441dfe36ed211447e2ee5b557a15f) inspired the public/manual bridge selector and transport groups.
 - NightLineNG modifies Bridge native/free at build time to filter provider-advertised ports and transports, via tools/public_options.py.
+
+## Project links
+
+[OnionHop](https://github.com/center2055/OnionHop) · [InviZible Pro](https://github.com/gedsh/InviZible) · [Orbot](https://github.com/guardianproject/orbot-android) · [Hiddify](https://github.com/hiddify/hiddify-app) · [v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
+
+GitHub mark via [Simple Icons](https://simpleicons.org/). GitHub is a trademark of GitHub, Inc.

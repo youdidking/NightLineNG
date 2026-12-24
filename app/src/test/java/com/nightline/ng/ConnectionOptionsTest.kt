@@ -47,7 +47,7 @@ class ConnectionOptionsTest {
         val p=ProfileConfig("1","Config 1","Aether",rawConfig="patt://wg/auto/auto/auto",
             preferredEngine=EngineType.PATT,routeOptions=opts)
         assertEquals(p,Json.decodeFromString<ProfileConfig>(Json.encodeToString(p)))
-        assertEquals("Aether · WG · 443",nodeDescriptor(p))
+        assertEquals("WARP · WG · 443",nodeDescriptor(p))
         assertTrue("--peer" in opts.arguments("wg","auto","auto"))
     }
     @Test fun manualInputsAreBounded() {

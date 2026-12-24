@@ -9,8 +9,6 @@ abi_targets = {'armeabi-v7a': (1, 40), 'arm64-v8a': (2, 183)}
 libraries = {'lib' + x + '.so' for x in (
     'alan-oob','fox','free','patt','psiphon-tunnel-core','lyrebird','concord','xray', 'singbox','usque','hev-socks5-tunnel','nightline-awg','tor','aether',
     'nightline-tun2socks','gojni','c++_shared')}
-omitted={'libconcord.so','libnightline-tun2socks.so'} if os.getenv("NIGHTLINE_LIGHT")=="true" else set()
-libraries-=omitted
 assets = [
     'atlas.txt','bridges.txt',
     'licenses/Alan-AGPL-3.0.txt','licenses/Alan-NOTICE.txt','licenses/arman-vpn-LICENSE.txt','licenses/Bridge-GPL.txt','licenses/Bridge-gvisor.txt','patt/regions.txt','patt/entries.txt',
@@ -36,7 +34,6 @@ def verify(path):
         require(len(abis) == 1, f'Not a split: {abis}')
         abi = abis.pop()
         require(abi in abi_targets and abi in apk.name, f'Incorrect target: {abi}')
-        require(not omitted.intersection(Path(f).name for f in libs), 'Unexpected light build contents')
         require(libraries <= {Path(f).name for f in libs}, 'Missing core')
         for name in libs:
             with z.open(name) as f:

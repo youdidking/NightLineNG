@@ -152,7 +152,7 @@ internal fun LogScreen(
             }
         }
         if (notice != null) {
-            Text(notice!!, style = MaterialTheme.typography.bodySmall)
+            SignalNote(notice.orEmpty()) { notice=null }
         }
         if (visible.isEmpty()) {
             Text(

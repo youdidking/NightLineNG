@@ -15,8 +15,8 @@ android {
         minSdk = 24
         targetSdk = 35
         resourceConfigurations += listOf("fa","en")
-        versionCode = 9
-        versionName = "1.1.0"
+        versionCode = 10
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -80,9 +80,6 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            if (System.getenv("NIGHTLINE_LIGHT")=="true") {
-                excludes += setOf("**/libconcord.so","**/libnightline-tun2socks.so")
-            }
         }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }

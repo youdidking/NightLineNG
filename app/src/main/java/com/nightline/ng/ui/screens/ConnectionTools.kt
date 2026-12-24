@@ -1,14 +1,10 @@
 package com.nightline.ng.ui.screens
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.net.*
 import android.os.Build
 import android.os.PowerManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -120,106 +116,4 @@ internal fun DeviceHealth(fa: Boolean) {
         }
         TextButton(onClick={refresh++}) { Text(L(fa,"به‌روز کردن","Refresh")) }
     }
-}
-
-@Composable
-internal fun PlatformVpn(fa: Boolean, state: ConnectionState) {
-    val context=LocalContext.current
-    NLCard(title="Cisco Secure Client · AnyConnect") {
-        var host by remember { mutableStateOf("") }
-        var missing by remember { mutableStateOf(false) }
-        Text(L(fa,"اتصال در کلاینت رسمی Cisco باز می‌شود. اطلاعات ورود را همان‌جا وارد کن.",
-            "Connect in the official Cisco client. Enter credentials there."))
-        ToolField("VPN gateway",host) {host=it.trim(); missing=false}
-        val valid = runCatching {
-            val u=java.net.URI("https://$host")
-            !u.host.isNullOrBlank() && u.rawUserInfo==null && u.rawQuery==null && u.fragment==null &&
-                u.rawPath.isEmpty() && (u.port==-1 || u.port in 1..65535)
-        }.getOrDefault(false)
-        OutlinedButton(enabled=valid && state in listOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR),onClick={
-            val link=android.net.Uri.Builder().scheme("anyconnect").authority("connect").appendQueryParameter("host",host).build()
-            missing=runCatching {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,link)
-                    .setPackage("com.cisco.anyconnect.vpn.android.avf"))
-            }.isFailure
-        }) { Text(L(fa,"باز کردن در Cisco","Open in Cisco")) }
-        if(missing) Text(L(fa,"کلاینت Cisco در دسترس نیست.","Cisco Secure Client is unavailable."))
-    }
-    NLCard(title="IKEv2 / IPsec") {
-        if (Build.VERSION.SDK_INT >= 30 && context.packageManager.hasSystemFeature("android.software.ipsec_tunnels")) {
-            Ikev2Controls(fa, state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR)
-        } else Text(L(fa,"به اندروید ۱۱ و پشتیبانی IPsec نیاز دارد.","Requires Android 11 and IPsec support."))
-        OutlinedButton(onClick={runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }}) {
-            Text(L(fa,"تنظیمات VPN اندروید","Android VPN settings"))
-        }
-    }
-}
-
-@RequiresApi(30)
-@Composable
-private fun Ikev2Controls(fa: Boolean, idle: Boolean) {
-    val manager=LocalContext.current.getSystemService(VpnManager::class.java) ?: return
-    var server by remember { mutableStateOf("") }
-    var identity by remember { mutableStateOf("") }
-    var auth by remember { mutableStateOf("EAP") }
-    var user by remember { mutableStateOf("") }
-    var secret by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
-    var waiting by remember { mutableStateOf(false) }
-    val failed=L(fa,"عملیات انجام نشد. تنظیمات و مجوز VPN را بررسی کن.","Check VPN settings and consent.")
-    fun start() {
-        result=runCatching {
-            check(idle)
-            if (Build.VERSION.SDK_INT >= 33) manager.startProvisionedVpnProfileSession()
-            else @Suppress("DEPRECATION") manager.startProvisionedVpnProfile()
-            L(fa,"درخواست اتصال به اندروید ارسال شد.","Connection requested from Android.")
-        }.getOrDefault(failed)
-    }
-    val launcher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        waiting=false
-        if(it.resultCode == Activity.RESULT_OK) start() else result=L(fa,"مجوز داده نشد.","Permission denied.")
-    }
-    Text(L(fa,"اندروید این اتصال را مدیریت می‌کند. ذخیره، پروفایل سیستمی قبلی این برنامه را جایگزین می‌کند. وضعیت و قطع اتصال از همین صفحه یا تنظیمات سیستم در دسترس است.",
-        "Android manages this tunnel separately. Saving replaces this app’s previous system profile. Manage it here or in system VPN settings."))
-    ToolField(L(fa,"آدرس سرور","Server"),server) {server=it}
-    ToolField("IKE ID",identity) {identity=it}
-    ChoiceChips(listOf("EAP" to "EAP-MSCHAPv2","PSK" to "PSK"),auth) { auth=it; secret="" }
-    if (auth=="EAP") ToolField(L(fa,"نام کاربری","Username"),user) {user=it}
-    ToolField(if(auth=="EAP") L(fa,"رمز عبور","Password") else "PSK",secret,true) {secret=it}
-    Button(enabled=idle && !waiting && server.isNotBlank() && identity.isNotBlank() && secret.isNotBlank() &&
-        (auth=="PSK" || user.isNotBlank()),onClick={
-        runCatching {
-            val builder=Ikev2VpnProfile.Builder(server.trim(),identity.trim())
-            if(auth=="EAP") builder.setAuthUsernamePassword(user,secret,null) else builder.setAuthPsk(secret.toByteArray())
-            val consent=manager.provisionVpnProfile(builder.build())
-            secret=""
-            if (consent == null) start() else { waiting=true; launcher.launch(consent) }
-        }.onFailure {waiting=false; result=failed}
-    }) { Text(L(fa,"ذخیره و اتصال","Save and connect")) }
-    if (!idle) Text(L(fa,"ابتدا اتصال فعال برنامه را قطع کن.","Stop the in-app session first."))
-    Row {
-        TextButton(enabled=idle && !waiting,onClick={start()}) { Text(L(fa,"اتصال مجدد","Reconnect")) }
-        TextButton(enabled=idle && !waiting,onClick={
-            result=runCatching {manager.stopProvisionedVpnProfile(); L(fa,"درخواست قطع ارسال شد.","Stop requested.")}.getOrDefault(failed)
-        }) { Text(L(fa,"قطع","Stop")) }
-        if(Build.VERSION.SDK_INT >= 33) TextButton(onClick={
-            result=runCatching {
-                when(manager.provisionedVpnProfileState?.state) {
-                    VpnProfileState.STATE_CONNECTED -> L(fa,"متصل","Connected")
-                    VpnProfileState.STATE_CONNECTING -> L(fa,"در حال اتصال","Connecting")
-                    VpnProfileState.STATE_FAILED -> L(fa,"خطا","Failed")
-                    else -> L(fa,"قطع","Disconnected")
-                }
-            }.getOrDefault(failed)
-        }) { Text(L(fa,"وضعیت","Status")) }
-    }
-    var confirm by remember { mutableStateOf(false) }
-    TextButton(enabled=idle && !waiting,onClick={confirm=true}) {Text(L(fa,"حذف پروفایل سیستمی","Delete system profile"))}
-    if (confirm) AlertDialog(onDismissRequest={confirm=false},title={Text(L(fa,"پروفایل IKEv2 حذف شود؟","Delete IKEv2 profile?"))},
-        confirmButton={TextButton(onClick={
-            confirm=false
-            result=runCatching {manager.deleteProvisionedVpnProfile(); L(fa,"حذف شد.","Deleted.")}.getOrDefault(failed)
-        }) {Text(L(fa,"حذف","Delete"))}},
-        dismissButton={TextButton(onClick={confirm=false}) {Text(L(fa,"لغو","Cancel"))}})
-    if(result.isNotEmpty()) Text(result)
 }

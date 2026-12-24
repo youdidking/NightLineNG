@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,12 +133,14 @@ internal fun SettingSwitch(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch).padding(vertical = NL.space4),
+        modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch)
+            .toggleable(value=checked,role=androidx.compose.ui.semantics.Role.Switch,onValueChange=onCheckedChange)
+            .padding(vertical = NL.space4),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = NL.space12)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             if (subtitle != null) {
                 Text(
                     subtitle,
@@ -146,7 +149,7 @@ internal fun SettingSwitch(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -383,12 +386,11 @@ internal fun PageHeader(title: String, actions: @Composable () -> Unit = {}) {
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = NL.space8, bottom = NL.space4)
-    )
+    Row(Modifier.fillMaxWidth().padding(vertical=NL.space4),verticalAlignment=Alignment.CenterVertically) {
+        Text(text,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary,
+            modifier=Modifier.padding(end=NL.space12))
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f),color=MaterialTheme.colorScheme.primary.copy(.23f))
+    }
 }
 
 /** A settings destination: name, current value, chevron. No description. */

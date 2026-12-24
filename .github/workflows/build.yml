@@ -7,8 +7,8 @@ on:
     branches: [ main ]
   workflow_dispatch:
     inputs:
-      light:
-        description: 'Smaller APK without Concord and tun2socks. Keeps HEV, Tor and other VPN engines.'
+      latest_cores:
+        description: 'Native rebuild only · resolve the newest stable Xray and sing-box tags from their official repositories'
         type: boolean
         default: false
       build_mode:
@@ -19,9 +19,6 @@ on:
         options:
           - preview
           - native-rebuild
-
-env:
-  NIGHTLINE_LIGHT: ${{ inputs.light && 'true' || 'false' }}
 
 permissions:
   contents: read
@@ -148,6 +145,11 @@ jobs:
             -keystore "$NIGHTLINE_KEYSTORE_PATH" -alias "$NIGHTLINE_KEY_ALIAS" \
             -storepass:env NIGHTLINE_KEYSTORE_PASSWORD -keypass:env NIGHTLINE_KEY_PASSWORD
           bash ./gradlew --no-daemon -PnightlinePreview :app:assembleRelease
+          if ! python3 -c "import ctypes; ctypes.CDLL('libdeflate.so.0')"; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libdeflate0
+          fi
+          python3 tools/compact_apk.py app/build/outputs/apk/release/*.apk
 
       - name: Check signatures, ABIs and bundled data
         shell: bash
@@ -164,16 +166,16 @@ jobs:
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
             grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
             grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
-            cp "$apk" "dist/NightLineNG-v1.1.0-preview-$abi.apk"
+            cp "$apk" "dist/NightLineNG-v1.2.0-preview-$abi.apk"
           done
           cd dist
-          sha256sum NightLineNG-v1.1.0-preview-*.apk > SHA256SUMS.txt
+          sha256sum NightLineNG-v1.2.0-preview-*.apk > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Downloadable preview APKs and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: NightLineNG-v1.1.0-preview-ARM-${{ github.run_number }}
+          name: NightLineNG-v1.2.0-preview-ARM-${{ github.run_number }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -190,6 +192,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve Android core revisions
+        env:
+          LATEST_CORES: ${{ inputs.latest_cores && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ "$LATEST_CORES" = true ]; then
+            python3 tools/resolve_cores.py --latest
+          else
+            python3 tools/resolve_cores.py
+          fi
 
       - name: Bundle project license and notices
         run: |
@@ -396,6 +409,11 @@ jobs:
             pushd "/tmp/cores-src/$name" > /dev/null
 
             local ldflags="-s -w -buildid= -checklinkname=0"
+            if [ "$name" = "sing-box" ]; then
+              local sb_version
+              sb_version="$(jq -er .singbox.version "$GITHUB_WORKSPACE/app/src/main/assets/cores.json")"
+              ldflags="$ldflags -X github.com/sagernet/sing-box/constant.Version=${sb_version#v}"
+            fi
             if [ -n "$tags" ]; then
               CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags "$tags" -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/$out_name" "$pkg"
               CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -tags "$tags" -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a/$out_name" "$pkg"
@@ -416,10 +434,10 @@ jobs:
           }
 
           # 1. Xray-core
-          build_go_core "xray" "https://github.com/XTLS/Xray-core.git" "ea4ba94dc7e678920fbd9ead8ce0b0194ff7a4e2" "./main" "libxray.so" ""
+          build_go_core "xray" "https://github.com/XTLS/Xray-core.git" "$(jq -er .xray.sha app/src/main/assets/cores.json)" "./main" "libxray.so" ""
 
           # 2. sing-box
-          build_go_core "sing-box" "https://github.com/SagerNet/sing-box.git" "c56f922c48ebbc336ccc53acbc7ed8f1a71f24b3" "./cmd/sing-box" "libsingbox.so" "with_gvisor,with_quic,with_utls,with_wireguard,with_clash_api"
+          build_go_core "sing-box" "https://github.com/SagerNet/sing-box.git" "$(jq -er .singbox.sha app/src/main/assets/cores.json)" "./cmd/sing-box" "libsingbox.so" "with_gvisor,with_quic,with_utls,with_wireguard,with_clash_api"
 
           cd "$GITHUB_WORKSPACE"
           ANDROID_NDK_ROOT="${{ steps.setup-ndk.outputs.ndk-path }}" bash tools/android_usque.sh
@@ -825,11 +843,17 @@ jobs:
           NIGHTLINE_KEY_ALIAS: ${{ secrets.NIGHTLINE_KEY_ALIAS }}
           NIGHTLINE_KEY_PASSWORD: ${{ secrets.NIGHTLINE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
             gradle :app:assembleRelease --stacktrace
           else
             gradle -PcompactArtifact :app:assembleDebug --stacktrace
           fi
+          if ! python3 -c "import ctypes; ctypes.CDLL('libdeflate.so.0')"; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libdeflate0
+          fi
+          python3 tools/compact_apk.py app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk
 
       - name: Verify cores and panel inside each split APK
         run: |
@@ -855,12 +879,14 @@ jobs:
           TAG="${{ steps.app_ver.outputs.release_tag }}"
           MODE="${{ steps.signing.outputs.mode }}"
           mkdir -p dist
+          cp app/src/main/assets/cores.json dist/cores.json
           # AGP split output is app-<abi>-<mode>.apk in this directory;
           # require exactly one per ABI instead of copying an ambiguous glob.
           for abi in arm64-v8a armeabi-v7a; do
             matches=(app/build/outputs/apk/"$MODE"/*-"$abi"-*.apk)
             test -f "${matches[0]}" || { echo "::error::no $abi APK in app/build/outputs/apk/$MODE"; exit 1; }
             test "${#matches[@]}" -eq 1 || { echo "::error::${#matches[@]} $abi APKs, expected one"; exit 1; }
+            unzip -p "${matches[0]}" assets/cores.json | cmp - dist/cores.json
             cp "${matches[0]}" "dist/NightLineNG-${TAG}-${abi}.apk"
           done
           cd dist && sha256sum NightLineNG-"${TAG}"-arm64-v8a.apk NightLineNG-"${TAG}"-armeabi-v7a.apk > SHA256SUMS.txt
@@ -869,6 +895,16 @@ jobs:
       - name: Remove decoded keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/nightline-release.jks"
+
+      - name: Render the README gallery from the current UI
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          gradle -PuiSmoke :app:testDebugUnitTest --tests 'com.nightline.ng.HomeUiTest.render*' --stacktrace
+          for shot in home coast emerald frontier paper vintage sample-connected; do
+            test -s "app/build/screenshots/$shot.png"
+            cp "app/build/screenshots/$shot.png" "dist/$shot.png"
+          done
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
@@ -919,17 +955,13 @@ jobs:
           body: |
             <div dir="rtl">
 
-            ## 🌙 نایت‌لاین ۱٫۱٫۰
+            ## 🌙 نایت‌لاین ۱٫۲٫۰
 
-            مسیرهای اتصال را روی شبکهٔ خودتان مقایسه کنید، وضعیت تونل را ببینید و نودهای مناسب را نگه دارید.
-
-            | بخش | تازه‌های این نسخه |
-            | --- | --- |
-            | خانه | نقشهٔ کشور خروجی، پروتکل و میان‌بر مسیریابی |
-            | نودها | مقایسهٔ روش‌های TCP برای نود ناموفق و ذخیرهٔ بهترین نتیجه |
-            | Tor | فهرست پویا، دسته‌بندی و سنجش پل‌های obfs4 و WebTunnel |
-            | WARP | مقایسهٔ مقصدها با درخواست واقعی از تونل |
-            | اشتراک‌گذاری | لینک WireGuard، URI، Base64 و فایل‌های JSON سازگار |
+            - بهبود انیمیشن اتصال و جابه‌جایی بین صفحه‌ها
+            - اتصال آسان و بررسی مسیرهای WARP و MASQUE
+            - ساده‌سازی تنظیمات Tor
+            - بهبود تست تأخیر و اشتراک‌گذاری نودها
+            - به‌روزرسانی هسته‌ها و کاهش حجم دانلود
 
             **نصب** · برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را انتخاب کنید. برای به‌روزرسانی مستقیم باید امضای نسخهٔ قبلی و جدید یکسان باشد.
 
@@ -939,4 +971,6 @@ jobs:
           files: |
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-arm64-v8a.apk
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-armeabi-v7a.apk
+            dist/*.png
+            dist/cores.json
             dist/SHA256SUMS.txt

@@ -70,6 +70,8 @@ import com.nightline.ng.engines.manager.MultiCoreEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import com.nightline.ng.network.vpn.NightLineVpnService
 import com.nightline.ng.engines.api.ConnectionState
@@ -114,28 +116,48 @@ fun NodesScreen(
         val snapshot=shareRows
         val exporting=rememberCoroutineScope()
         var working by remember(snapshot) { mutableStateOf(false) }
-        val rawJson=snapshot.size==1 && snapshot.first().preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) &&
-            snapshot.first().rawConfig.trimStart().startsWith("{")
-        fun copyLinks(encoded:Boolean) {
+        val rawJson=remember(snapshot) { snapshot.any { it.preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) &&
+            (it.rawConfig.trimStart().startsWith("{") || it.rawConfig.startsWith("nlo://")) } }
+        fun copyLinks(encoded:Boolean,send:Boolean=false) {
             if(working) return
             working=true
             exporting.launch {
                 val links=withContext(Dispatchers.IO) {
-                    if(rawJson) listOf(snapshot.first().rawConfig) else snapshot.mapNotNull {
-                        if(it.warpWireGuard()) it.warpLink(context) else it.portableLink()
-                    }.distinct()
+                    snapshot.mapNotNull {
+                        runCatching { if(it.warpWireGuard()) it.warpLink(context) else it.portableLink() }.getOrNull()
+                    }.filter { it.isNotBlank() && (rawJson || !it.startsWith("{")) }.distinct()
                 }
                 if(links.isNotEmpty()) {
-                    val text=links.joinToString("\n")
+                    val text=withContext(Dispatchers.Default) { com.nightline.ng.data.parser.sharePayload(links) }
                     val value=if(encoded) com.nightline.ng.engines.api.NightLineBase64.encode(text.toByteArray()) else text
+                    if(value.toByteArray().size>300000) {
+                        copyNote=L(isFa,"خروجی بزرگ است. نودهای کمتری انتخاب کنید.","Select fewer nodes for this export.")
+                        shareRows=emptyList()
+                        return@launch
+                    }
+                    val result=runCatching {
+                    if(send) {
+                        val intent=android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type="text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT,value)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent,null))
+                    } else {
                     val clip=android.content.ClipData.newPlainText("NightLineNG",value)
                     if(android.os.Build.VERSION.SDK_INT>=33) clip.description.extras=android.os.PersistableBundle().apply {
                         putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true)
                     }
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                    requireNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(clip)
+                    }
+                    }
+                    if(result.isFailure) {
+                        copyNote=L(isFa,"انتقال انجام نشد.","Transfer failed.")
+                        shareRows=emptyList()
+                        return@launch
+                    }
                 }
                 copyNote=if(links.isEmpty()) L(isFa,"لینک قابل انتقال یا کلید ثبت‌شده پیدا نشد.","No portable links or registered keys.")
-                    else L(isFa,"کپی شد","Copied")+" · "+links.size+"/"+snapshot.size
+                    else (if(send) L(isFa,"آمادهٔ ارسال","Ready to share") else L(isFa,"کپی شد","Copied"))+" · "+links.size+"/"+snapshot.size
                 shareRows=emptyList()
             }
         }
@@ -143,11 +165,12 @@ fun NodesScreen(
             title={Text(L(isFa,"کپی اطلاعات اتصال","Copy connection details"))},
             text={Text(L(isFa,"خروجی شامل رمز یا کلید خصوصی است. Base64 رمزگذاری نیست. فقط مسیرهای قابل انتقال کپی می‌شوند. مقصد خودکار WARP با نشانی پیش‌فرض ارائه می‌شود.",
                 "Includes passwords or private keys. Base64 is not encryption. Only portable profiles are copied. Automatic WARP uses the default endpoint."))},
-            confirmButton={TextButton(enabled=!working,onClick={copyLinks(false)}) { Text(if(rawJson) "JSON" else "URI") }},
-            dismissButton={Row {
-                TextButton(onClick={shareRows=emptyList()}) { Text(L(isFa,"لغو","Cancel")) }
+            confirmButton={Column {
+                TextButton(enabled=!working,onClick={copyLinks(false,true)}) { Text(L(isFa,"اشتراک‌گذاری","Share")) }
+                TextButton(enabled=!working,onClick={copyLinks(false)}) { Text(if(rawJson) "JSON" else L(isFa,"کپی لینک","Copy URI")) }
                 if(!rawJson) TextButton(enabled=!working,onClick={copyLinks(true)}) { Text("Base64") }
-            }})
+            }},
+            dismissButton={TextButton(onClick={shareRows=emptyList()}) { Text(L(isFa,"لغو","Cancel")) }})
     }
     var copyIds by remember { mutableStateOf(emptySet<String>()) }
     var sortMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("TEST") }
@@ -164,7 +187,6 @@ fun NodesScreen(
     }
     var chainId by remember { mutableStateOf<String?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
-    var showExport by remember { mutableStateOf(false) }
     var confirmDuplicates by remember { mutableStateOf(false) }
     // QR/file text is untrusted: parsed and previewed by name/engine only,
     // imported solely on explicit confirmation, never auto-connected.
@@ -341,8 +363,19 @@ fun NodesScreen(
         if(busy) return
         val queue = source.filter { !isUntestableRawJson(it) && it.chainProfileId == null && !live(it) && it.rawConfig!="nightline:dns" }
         val running=source.firstOrNull { live(it) }
-        if(queue.isEmpty() && running!=null) { testTunnel(running,false); return }
-        if (queue.isEmpty()) {
+        val managed=source.filter { p ->
+            p.rawConfig!="nightline:dns" && !live(p) && p.preferredEngine in setOf(
+                EngineType.PATT,EngineType.PUBLIC,EngineType.PSIPHON,EngineType.AETHER,
+                EngineType.TOR,EngineType.FIREFOX,EngineType.VEC) && p.chainProfileId==null
+        }
+        val direct=source.filter { it.preferredEngine==EngineType.AMNEZIAWG }
+        val countExtra=managed.size+direct.size
+        if(countExtra==0 && queue.isEmpty() && running!=null) { testTunnel(running,false); return }
+        if(queue.isEmpty() && countExtra==0 && source.size==1 && canStart(source.single())) {
+            testTunnel(source.single(),true)
+            return
+        }
+        if (queue.isEmpty() && countExtra==0) {
             banner = L(isFa, "برای تست از منوی نود، «اتصال و تست» را بزنید. تونل مستقیم و حالت فقط DNS تست HTTP ندارند.", "Use Connect & test in the node menu. Direct tunnels and DNS-only have no HTTP test.")
             return
         }
@@ -367,7 +400,39 @@ fun NodesScreen(
                         }
                     }
                 }
-                val total=queue.size+completed
+                val total=queue.size+completed+countExtra
+                fun available()=NightLineVpnService.serviceState.value in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR)
+                for(p in direct+managed) {
+                    ensureActive()
+                    if(!available()) break
+                    val endpoint=p.preferredEngine==EngineType.AMNEZIAWG
+                    val method=if(endpoint) "ICMP" else "HTTP"
+                    banner="$method · ${completed+1}/$total · ${p.label}"
+                    val opts=store.settings.value.toRuntimeOptions()
+                    val ms=withContext(Dispatchers.IO) {
+                        if(endpoint) return@withContext endpointEcho(p)
+                        val port=findFreeTestPort(opts.socksPort) ?: return@withContext -1
+                        val temp=MultiCoreEngineManager(context.applicationContext)
+                        try {
+                            withTimeoutOrNull(105000L) {
+                                val isolated=opts.copy(socksPort=port,chainProfileId="",routingPreset="ALL_PROXY",
+                                    customBlock="",customDirect="",customProxy="")
+                                if(!available() || temp.startSession(p,isolated,port,null).isFailure || !available()) -1
+                                else NodeAnalyzer.measureRealHttp204Delay(port,opts.realDelayUrl,opts.probeMs,opts.probeSamples)
+                            } ?: -1
+                        } catch(c:kotlinx.coroutines.CancellationException) { throw c } catch(_:Exception) { -1 } finally { withContext(NonCancellable) { temp.stopSession() } }
+                    }
+                    ensureActive()
+                    if(!available()) break
+                    if(ms>0 || !endpoint) withContext(Dispatchers.IO) { store.saveBatch(listOf(p),mapOf(p.id to ms),method) }
+                    completed++
+                    if(ms>0) { passed++; if(!endpoint) best=minOf(best ?: ms,ms) }
+                    banner=if(endpoint) {
+                        if(ms>0) "ICMP · $ms ms" else L(isFa,"مقصد به ICMP پاسخ نداد.","Endpoint did not respond to ICMP.")
+                    } else L(isFa,"پاسخ معتبر","Passed")+" · $passed/$completed"
+                }
+                if(countExtra>0 && !available()) banner=L(isFa,"برای تست مستقل مسیرهای دیگر، اتصال فعلی را قطع کنید.","Disconnect to test other managed routes.")
+
                 for(targets in queue.chunked(REAL_BATCH_LIMIT)) {
                     banner="HTTP 204 · $completed / $total"
                     val current = store.settings.value
@@ -476,7 +541,7 @@ fun NodesScreen(
                     },
                     MenuEntry("TCP", enabled = !busy && targetsInView.isNotEmpty()) { tcpTest() },
                     MenuEntry(
-                        L(isFa, "تست واقعی", "Real delay"),
+                        L(isFa, "پینگ و تست مسیرها", "Test route latency"),
                         enabled = !busy && targetsInView.isNotEmpty()
                     ) { realTest() },
                     MenuEntry(
@@ -499,8 +564,8 @@ fun NodesScreen(
                     null,
                     MenuEntry(
                         L(isFa, "خروجی کانفیگ‌ها", "Export configs"),
-                        enabled = profiles.isNotEmpty()
-                    ) { showExport = true },
+                        enabled = targetsInView.isNotEmpty()
+                    ) { shareRows=targetsInView },
                     MenuEntry(
                         L(isFa, "حذف تکراری‌ها", "Remove duplicates"),
                         enabled = profiles.isNotEmpty()
@@ -685,13 +750,18 @@ fun NodesScreen(
                                 description = profile.label,
                                 entries = listOf(
                                     if(state==ConnectionState.CONNECTED && liveNode?.id==profile.id && live(profile)) MenuEntry(L(isFa,"پینگ تونل فعال","Test active tunnel"),enabled=!busy) { testTunnel(profile,false) }
+                                    else if(profile.preferredEngine==EngineType.AMNEZIAWG)
+                                        MenuEntry(L(isFa,"پینگ مقصد · ICMP","Endpoint ping · ICMP"),enabled=!busy && canProbeIdle(state)) { realTest(listOf(profile)) }
+                                    else if(isUntestableRawJson(profile) && profile.chainProfileId==null && canStart(profile) &&
+                                        profile.preferredEngine in setOf(EngineType.PATT,EngineType.PUBLIC,EngineType.PSIPHON,EngineType.AETHER,EngineType.TOR,EngineType.FIREFOX,EngineType.VEC))
+                                        MenuEntry(L(isFa,"پینگ مسیر · HTTP 204","Route delay · HTTP 204"),enabled=!busy) { realTest(listOf(profile)) }
                                     else if(!isUntestableRawJson(profile) && profile.chainProfileId==null && profile.rawConfig!="nightline:dns")
                                         MenuEntry("HTTP 204",enabled=!busy) { realTest(listOf(profile)) }
                                     else if(canStart(profile)) MenuEntry(L(isFa,"اتصال و تست (اتصال حفظ می‌شود)","Connect & test (stay connected)"),enabled=!busy) { testTunnel(profile,true) }
                                     else MenuEntry(L(isFa,"تست HTTP در دسترس نیست","HTTP test unavailable"),enabled=false) {},
                                     if(!NodeAnalyzer.isUdpOnly(profile) && profile.chainProfileId==null && remember(profile) { NodeAnalyzer.extractHostPort(profile)!=null })
                                         MenuEntry("TCP",enabled=!busy) { tcpTest(listOf(profile)) } else null,
-                                    if(remember(profile) { profile.warpWireGuard() || profile.portableLink()!=null || (profile.preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) && profile.rawConfig.trimStart().startsWith("{")) }) MenuEntry(L(isFa,"کپی لینک","Copy link")) { shareRows=listOf(profile) } else null,
+                                    if(profile.warpWireGuard() || profile.preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX)) MenuEntry(L(isFa,"اشتراک‌گذاری","Share")) { shareRows=listOf(profile) } else null,
                                     MenuEntry(L(isFa,"کپی در گروه","Copy to group")) { copyIds=setOf(profile.id) },
                                     MenuEntry(
                                         if (profile.pinned) L(isFa, "برداشتن پین", "Unpin")
@@ -799,38 +869,6 @@ fun NodesScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingImport = null }) { Text(L(isFa, "لغو", "Cancel")) }
-            }
-        )
-    }
-
-    if (showExport) {
-        AlertDialog(
-            onDismissRequest = { showExport = false },
-            title = { Text(L(isFa, "خروجی کانفیگ‌ها", "Export configs")) },
-            text = {
-                Text(
-                    L(isFa, "${profiles.size} نود", "${profiles.size} node(s)"),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = {
-                        clipboard.setText(
-                            AnnotatedString(store.exportRawConfigs(includeSecrets = true))
-                        )
-                        banner = L(isFa, "کپی شد.", "Copied.")
-                        showExport = false
-                    }) { Text(L(isFa, "با کلیدها", "With keys")) }
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(store.exportRawConfigs()))
-                        banner = L(isFa, "کپی شد.", "Copied.")
-                        showExport = false
-                    }) { Text(L(isFa, "کپی", "Copy")) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExport = false }) { Text(L(isFa, "لغو", "Cancel")) }
             }
         )
     }
@@ -951,3 +989,18 @@ fun NodesScreen(
         )
     }
 }
+
+private fun canProbeIdle(state:ConnectionState)=state==ConnectionState.DISCONNECTED || state==ConnectionState.ERROR
+
+// Direct TUN profiles expose no SOCKS listener. ICMP only describes the endpoint.
+internal fun endpointEcho(profile:ProfileConfig):Int = runCatching {
+    val host=profile.wireGuard?.endpoint?.substringBeforeLast(':')?.removeSurrounding("[","]") ?: return -1
+    require(host.matches(Regex("[a-zA-Z0-9:][a-zA-Z0-9.:-]{0,252}")))
+    val bin=if(':' in host) "/system/bin/ping6" else "/system/bin/ping"
+    val task=ProcessBuilder(bin,"-n","-c","1","-w","4",host).redirectErrorStream(true).start()
+    try {
+        val response=task.inputStream.bufferedReader().use { it.readText() }
+        val value=Regex("time[=<]([0-9.]+)").find(response)?.groupValues?.get(1)?.toDoubleOrNull() ?: return -1
+        kotlin.math.ceil(value).toInt().coerceAtLeast(1)
+    } finally { task.destroy() }
+}.getOrDefault(-1)

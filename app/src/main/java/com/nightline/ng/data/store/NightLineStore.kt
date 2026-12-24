@@ -311,7 +311,7 @@ class NightLineStore(context: Context) {
             return@withContext "Invalid subscription URL."
         }
         val fetched = runCatching {
-            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/1.1.0" })
+            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/1.2.0" })
             sub.etag?.let { builder.header("If-None-Match", it) }
             httpClient.newCall(builder.build()).execute().use { resp ->
                 when {

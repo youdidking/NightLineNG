@@ -66,7 +66,7 @@ import java.util.UUID
  * prefix, and the account file itself is stored app-private and never printed.
  */
 @Composable
-internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
+internal fun MasqueSettings(store: NightLineStore, settings: AppSettings,easyConnect:(ProfileConfig)->Unit) {
     val isFa = settings.isPersian
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if(Build.VERSION.SDK_INT>=29) "warp" else "usque") }
     val methods=buildList {
@@ -75,7 +75,7 @@ internal fun MasqueSettings(store: NightLineStore, settings: AppSettings) {
         add("best" to L(isFa,"برترین‌ها","Top routes"))
     }
     ChoiceChips(methods,section) { section=it }
-    if(section=="warp") { ManagedProfiles(store,isFa,"warp"); return }
+    if(section=="warp") { ManagedProfiles(store,isFa,"warp",easyConnect); return }
     if(section=="best") { WarpFavorites(store,isFa); return }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -554,11 +554,11 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
     val isFa = settings.isPersian
     var section by androidx.compose.runtime.saveable.rememberSaveable(aetherOnly) { mutableStateOf(if(aetherOnly) "aether" else "tor") }
     val modes=buildList {
-        add("tor" to "Tor")
-        if(Build.VERSION.SDK_INT>=29) add("bridge" to L(isFa,"پل‌های Tor","Tor bridges"))
+        add("tor" to L(isFa,"مستقیم","Direct"))
+        if(Build.VERSION.SDK_INT>=29) add("bridge" to L(isFa,"با پل","Use bridges"))
     }
     if(!aetherOnly && modes.size>1) ChoiceChips(modes,section) { section=it }
-    if(section=="bridge") { ManagedProfiles(store,isFa,"tor"); return }
+    if(section=="bridge") ManagedProfiles(store,isFa,"tor")
     val profiles by store.profiles.collectAsState()
     var exitCountry by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("10") }
@@ -583,7 +583,7 @@ internal fun TorAetherSettings(store: NightLineStore, settings: AppSettings, aet
     var reconnectSeconds by remember { mutableStateOf("0") }
     var noProfileRetry by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    if(section=="tor") NLCard(title = "Tor") {
+    if(section=="tor") NLCard(title = L(isFa,"اتصال مستقیم","Direct connection")) {
         Spacer(modifier = Modifier.height(NL.space8))
         CountryMenu(isFa,exitCountry) { exitCountry=it; message=null }
         Text(L(isFa,"عمر مدار، دقیقه","Circuit lifetime, minutes"))
@@ -826,26 +826,24 @@ internal fun EngineSettings(settings: AppSettings) {
     LaunchedEffect(nativeDir, isFa) {
         lines = withContext(Dispatchers.IO) { bundledCoreInfo(nativeDir, isFa) }
     }
-    NLCard(title = L(isFa, "هسته‌های داخلی", "Bundled cores")) {
-        Text(L(isFa, "بررسی فایل‌های نصب‌شده", "Installed files"),
-            style = MaterialTheme.typography.bodySmall)
-        val current = lines
-        if (current == null) {
-            Text(L(isFa, "در حال خواندن…", "Reading…"), style = MaterialTheme.typography.bodyMedium)
-        } else {
-            current.forEach { line -> Text(line, style = MonoSmallStyle, modifier = Modifier.padding(vertical = NL.space4)) }
+    CoreUpdates(isFa)
+    NLCard(title=L(isFa,"وضعیت نصب","Installation status"),
+        subtitle="Android ${Build.VERSION.RELEASE}   ·   API ${Build.VERSION.SDK_INT}   ·   ${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}") {
+        val current=lines
+        if(current==null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        else current.forEachIndexed { index,line ->
+            if(index>0) androidx.compose.material3.HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(.45f))
+            val status=line.substringAfterLast(" · ")
+            val installed=status==L(isFa,"موجود","Installed")
+            Row(Modifier.fillMaxWidth().padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(line.substringBeforeLast(" · "),style=MaterialTheme.typography.titleSmall,modifier=Modifier.weight(1f))
+                androidx.compose.material3.Surface(shape=MaterialTheme.shapes.small,
+                    color=if(installed) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer) {
+                    Text((if(installed) "✓  " else "!  ")+status,style=MaterialTheme.typography.labelMedium,
+                        modifier=Modifier.padding(horizontal=9.dp,vertical=4.dp))
+                }
+            }
         }
-        Spacer(modifier = Modifier.height(NL.space8))
-        Text(
-            "ABI · ${Build.SUPPORTED_ABIS.joinToString(", ")}",
-            style = MonoSmallStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT} · 127.0.0.1:${settings.socksPort}",
-            style = MonoSmallStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -862,4 +860,6 @@ internal fun AboutSettings(settings: AppSettings) {
         Spacer(modifier = Modifier.height(NL.space8))
         Text(L(isFa,"مدیریت پروکسی‌ها، اشتراک‌ها و اتصال VPN در اندروید","Manage proxies, subscriptions and VPN connections on Android."))
     }
+    RepositoryButton(settings.reducedMotion,true)
+    SoftwareLicenses(isFa)
 }

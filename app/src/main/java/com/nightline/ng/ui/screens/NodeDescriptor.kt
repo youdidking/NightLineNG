@@ -35,7 +35,11 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
     val engine=when(p.preferredEngine) {
         EngineType.XRAY -> "Xray"
         EngineType.MASQUE -> "usque"
-        EngineType.PATT -> "Aether"
+        EngineType.PATT -> when(raw.substringAfter("patt://").substringBefore("/")) {
+            "tor" -> "Tor"
+            "psiphon" -> "Psiphon"
+            else -> "WARP"
+        }
         else -> p.preferredEngine.displayName
     }
     fun port(number:Int?)=number?.takeIf { it in 1..65535 }?.toString() ?: "—"
@@ -62,8 +66,8 @@ internal fun describeRoute(p:ProfileConfig):RouteInfo {
             else -> if(transport=="auto") "Auto" else transport.uppercase()
         }
         val endpoint=p.routeOptions?.peer.orEmpty().substringAfterLast(':').toIntOrNull()
-        val chosen=if(mode=="tor" && !p.routeOptions?.bridges.isNullOrEmpty()) "Bridge" else method
-        return RouteInfo(engine,type,chosen,endpoint?.let { port(it) } ?: "Auto")
+        val chosen=if(mode=="tor") p.routeOptions?.bridgeSource?.takeIf { it.isNotBlank() } ?: p.routeOptions?.bridges?.substringBefore(' ')?.takeIf { it in RouteOptions.transports } ?: method else method
+        return RouteInfo(engine,type,chosen,endpoint?.let { port(it) } ?: if(mode=="tor" || mode=="psiphon") "—" else "Auto")
     }
     p.aether?.let { cfg ->
         val method=when(cfg.protocol.uppercase()) {

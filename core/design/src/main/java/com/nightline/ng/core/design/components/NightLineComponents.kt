@@ -81,8 +81,11 @@ private fun NLCardInner(
     subtitle: String?,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier = Modifier.padding(NL.space16)) {
+    Column(modifier = Modifier.padding(horizontal=NL.space16, vertical=NL.space12)) {
         if (title != null) {
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            Surface(modifier=Modifier.size(4.dp,18.dp),shape=CircleShape,color=MaterialTheme.colorScheme.primary) {}
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -91,6 +94,7 @@ private fun NLCardInner(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
+            }
             if (subtitle != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

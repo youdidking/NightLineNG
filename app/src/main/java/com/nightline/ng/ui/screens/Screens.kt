@@ -116,7 +116,7 @@ internal fun HomeScreen(
     val scope = rememberCoroutineScope()
     val smartState by smartCoordinator.state.collectAsStateWithLifecycle()
     var realDelayMs by remember { mutableStateOf<Int?>(null) }
-    var delayBusy by remember(connectedSince, activeProfile?.id, connectionState) { mutableStateOf(false) }
+    var delayBusy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var fallbackTriedFor by remember { mutableStateOf<String?>(null) }
     var nowElapsed by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
@@ -220,13 +220,13 @@ internal fun HomeScreen(
             NightSky(
                 state = when (connectionState) {
                     ConnectionState.CONNECTED -> LinkButtonState.ON
-                    ConnectionState.CONNECTING, ConnectionState.VERIFYING_DATAPATH,
-                    ConnectionState.STOPPING -> LinkButtonState.CONNECTING
+                    ConnectionState.CONNECTING, ConnectionState.VERIFYING_DATAPATH -> LinkButtonState.CONNECTING
+                    ConnectionState.STOPPING -> LinkButtonState.OFF
                     ConnectionState.ERROR -> LinkButtonState.ERROR
                     ConnectionState.DISCONNECTED -> LinkButtonState.OFF
                 },
                 action = action,
-                enabled = connectionState != ConnectionState.STOPPING,
+                enabled = !delayBusy && connectionState != ConnectionState.STOPPING,
                 reducedMotion = settings.reducedMotion,
                 onClick = {
                     if (!active && activeProfile == null) {
@@ -239,7 +239,8 @@ internal fun HomeScreen(
             )
             if(connectionState==ConnectionState.CONNECTING || connectionState==ConnectionState.VERIFYING_DATAPATH) {
                 Spacer(Modifier.height(NL.space8))
-                ProgressPanel(isFa,activeProfile?.preferredEngine?.displayName ?: "NightLine",settings.reducedMotion)
+                ExitMap(null,settings.reducedMotion,true)
+                ProgressPanel(isFa,activeProfile?.let { describeRoute(it).summary() } ?: "NightLine",settings.reducedMotion)
             }
             if (connected) {
                 Spacer(Modifier.height(NL.space8))
@@ -250,15 +251,7 @@ internal fun HomeScreen(
                 } else ""
                 Text(mode + elapsed, style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (notice != null) {
-                Spacer(modifier = Modifier.height(NL.space8))
-                Text(
-                    notice!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center
-                )
-            }
+            notice?.let { SignalNote(it) { notice=null } }
             if (lastError != null && connectionState == ConnectionState.ERROR) {
                 Spacer(modifier = Modifier.height(NL.space8))
                 Text(
@@ -319,7 +312,53 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (activeProfile != null) PingChip(ms = if(connected) realDelayMs ?: pathDelay else activeProfile.lastPingMs)
+                if (activeProfile != null && !dnsOnly) {
+                    val ctx=androidx.compose.ui.platform.LocalContext.current.applicationContext
+                    val direct=activeProfile.kind==ProfileKind.AMNEZIAWG
+                    val ms=if(connected) realDelayMs ?: pathDelay else activeProfile.lastPingMs
+                    TextButton(enabled=!delayBusy && (!active || connected && !direct),onClick={
+                        delayBusy=true
+                        scope.launch {
+                            try {
+                                val opts=settings.toRuntimeOptions()
+                                val generation=NightLineVpnService.recoveryCount.value
+                                val measured=when {
+                                    connected -> NodeAnalyzer.measureRealHttp204Delay(sessionPort,opts.realDelayUrl,opts.probeMs,opts.probeSamples)
+                                    direct -> withContext(Dispatchers.IO) { endpointEcho(activeProfile) }
+                                    activeProfile.rawConfig.trimStart().startsWith("{") && activeProfile.preferredEngine in
+                                        setOf(com.nightline.ng.engines.api.EngineType.XRAY,com.nightline.ng.engines.api.EngineType.SINGBOX) -> {
+                                        notice=L(isFa,"برای تست این JSON ابتدا متصل شوید.","Connect before testing a custom JSON configuration.")
+                                        return@launch
+                                    }
+                                    else -> withContext(Dispatchers.IO) {
+                                        val port=findFreeTestPort(opts.socksPort) ?: return@withContext -1
+                                        val temp=MultiCoreEngineManager(ctx)
+                                        try {
+                                            kotlinx.coroutines.withTimeoutOrNull(105000L) {
+                                                val parent=allProfiles.find { it.id==activeProfile.chainProfileId }
+                                                if(temp.startSession(activeProfile,opts.copy(socksPort=port),port,parent).isFailure) -1
+                                                else NodeAnalyzer.measureRealHttp204Delay(port,opts.realDelayUrl,opts.probeMs,opts.probeSamples)
+                                            } ?: -1
+                                        } finally { withContext(kotlinx.coroutines.NonCancellable) { temp.stopSession() } }
+                                    }
+                                }
+                                if(NightLineVpnService.connectedSince.value!=connectedSince ||
+                                    NightLineVpnService.serviceState.value!=connectionState ||
+                                    generation!=NightLineVpnService.recoveryCount.value) return@launch
+                                realDelayMs=measured
+                                if(measured>0 || !direct) withContext(Dispatchers.IO) {
+                                    store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured),if(direct) "ICMP" else "HTTP")
+                                }
+                                if(measured<=0) notice=L(isFa,"پاسخ معتبر دریافت نشد.","No valid response.")
+                            } catch(c:kotlinx.coroutines.CancellationException) { throw c } catch(_:Exception) { notice=L(isFa,"تست کامل نشد.","Test interrupted.") } finally { delayBusy=false }
+                        }
+                    }) {
+                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                            Text(if(delayBusy) "…" else if(direct) "ICMP" else L(isFa,"پینگ","Ping"),style=MaterialTheme.typography.labelMedium)
+                            if(!delayBusy && ms!=null) PingChip(ms=ms)
+                        }
+                    }
+                }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -391,36 +430,6 @@ internal fun HomeScreen(
         }
 
         if(connected && shownMode=="PROXY_ONLY" && activeProfile?.kind!=ProfileKind.AMNEZIAWG) TelegramProxy(isFa,sessionPort)
-        if (!dnsOnly && connected && activeProfile != null && activeProfile.kind != ProfileKind.AMNEZIAWG) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                OutlinedButton(
-                    enabled = !delayBusy,
-                    onClick = {
-                        delayBusy = true
-                        scope.launch {
-                            try {
-                                val generation=NightLineVpnService.recoveryCount.value
-                                val measured = NodeAnalyzer.measureRealHttp204Delay(
-                                    sessionPort, settings.toRuntimeOptions().realDelayUrl,settings.toRuntimeOptions().probeMs,settings.toRuntimeOptions().probeSamples)
-                                if (NightLineVpnService.connectedSince.value != connectedSince ||
-                                    NightLineVpnService.runningProfile.value?.id != activeProfile.id ||
-                                    NightLineVpnService.serviceState.value != ConnectionState.CONNECTED) return@launch
-                                if(generation!=NightLineVpnService.recoveryCount.value) return@launch
-                                realDelayMs = measured
-                                withContext(Dispatchers.IO) { store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured)) }
-                            } finally { delayBusy = false }
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = NL.touch)
-                ) {
-                    Text(
-                        if (delayBusy) L(isFa, "در حال تست…", "Testing…")
-                        else L(isFa, "تأخیر پاسخ HTTP", "HTTP response time")
-                    )
-                }
-            }
-        }
-
         if (!active && allProfiles.any { !isUntestableRawJson(it) && it.chainProfileId == null }) {
             when (val state = smartState) {
                 is SmartState.Idle -> Row(

@@ -55,7 +55,7 @@ internal fun CountryMenu(fa:Boolean, selected:String, codes:List<String>?=null, 
 }
 
 @Composable
-internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
+internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,easyConnect:(ProfileConfig)->Unit={}) {
     val warp=category=="warp"
     val ps=category=="psiphon"
     val context=LocalContext.current.applicationContext
@@ -63,7 +63,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
     var mode by androidx.compose.runtime.saveable.rememberSaveable(category) { mutableStateOf(if(warp) "wg" else category) }
     var region by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("") }
     var transport by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
-    var bridges by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
+    var bridges by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(if(category=="tor") "first" else "auto") }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
     var fast by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
     var slow by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
@@ -90,15 +90,20 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
         }
         if(warp) ChoiceChips(PattRuntime.modes.drop(2).map { it to it.uppercase() },mode,!busy) { mode=it }
         if(warp) Text(L(fa,"کشور در WARP شرط پذیرش مسیر است و تضمین نمی‌شود. برای شروع خودکار را انتخاب کن.","A WARP region is a constraint, not a guaranteed location. Start with Auto."))
-        if(ps || warp) CountryMenu(fa,region,regions) { region=it }
+        if(ps || warp) CountryMenu(fa,region,regions) { if(!busy) region=it }
         if(ps || mode in listOf("masque","gool","mim")) {
             val choices=if(ps) listOf("auto","direct","cdn","conduit") else listOf("auto","h2","h3")
             ChoiceChips(choices.map { it to it.uppercase() },transport,!busy) { transport=it }
         }
         if(category=="tor") {
-            Text(L(fa,"استفاده از پل","Bridge preference"))
-            ChoiceChips(listOf("auto" to "Auto","first" to L(fa,"اول پل","Bridge first"),
-                "never" to L(fa,"بدون پل","No bridges")),bridges) { bridges=it }
+            BridgePicker(fa,custom.bridges,custom.bridgeSource) { lines,source ->
+                custom=custom.copy(bridges=lines,bridgeSource=source)
+            }
+            OutlinedTextField(custom.bridges,{custom=custom.copy(bridges=it.take(4096),bridgeSource="")},
+                label={Text(L(fa,"پل دستی، یک پل در هر خط","Custom bridges, one per line"))},
+                modifier=Modifier.fillMaxWidth(),maxLines=5)
+            if(custom.bridges.isNotEmpty() || custom.bridgeSource.isNotEmpty())
+                TextButton(onClick={custom=RouteOptions()}) { Text(L(fa,"انتخاب خودکار پل","Automatic bridge selection")) }
         }
         Column {
             TextButton(onClick={expanded=!expanded}) {
@@ -114,18 +119,9 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 Text(L(fa,"مهلت اتصال به ثانیه","Connection timeout in seconds"))
                 ChoiceChips(listOf("90","180","300").map { it to it },limit) { limit=it }
             }
-            if(expanded && !ps && bridges!="never") {
+            if(expanded && category=="tor" && bridges!="never") {
                 Text(L(fa,"منبع پل","Bridge source"))
                 ChoiceChips(listOf("auto" to "Auto","only" to "Relays","off" to "BridgeDB"),relay) { relay=it }
-            }
-            if(expanded && category=="tor" && bridges!="never") {
-                BridgePicker(fa,custom.bridges,custom.bridgeSource) { lines,source ->
-                    custom=custom.copy(bridges=lines,bridgeSource=source)
-                    bridges="first"
-                }
-                OutlinedTextField(custom.bridges,{custom=custom.copy(bridges=it.take(4096),bridgeSource="")},
-                    label={Text(L(fa,"پل دستی، یک پل در هر خط","Custom bridges, one per line"))},
-                    modifier=Modifier.fillMaxWidth(),maxLines=5)
             }
             if(expanded && ps && transport in setOf("auto","cdn")) {
                 ToolField("CDN IPv4",custom.cdnIp) { custom=custom.copy(cdnIp=it.trim()) }
@@ -136,7 +132,6 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
                 ChoiceChips(listOf("auto","turbo","balanced","thorough","verified","ironclad").map { it to it },custom.scan) { custom=custom.copy(scan=it) }
                 Text(L(fa,"نسخهٔ IP","IP version"))
                 ChoiceChips(listOf("auto","v4","v6","both").map { it to it },custom.family) { custom=custom.copy(family=it) }
-                if(mode=="wg" || mode=="masque") WarpTest(fa,mode,transport,custom,agree) { custom=custom.copy(peer=it,scan="auto",family="v4",quick=false) }
                 if(mode=="wg" || mode=="masque") ToolField(L(fa,"مقصد دستی IP:Port","Manual IP:Port"),custom.peer) { custom=custom.copy(peer=it.trim()) }
                 if(mode in setOf("masque","gool","mim")) ToolField("MASQUE SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
                 if(transport=="h2") {
@@ -164,6 +159,17 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String) {
             Row {
                 Checkbox(agree,{agree=it},enabled=!busy)
                 Text(L(fa,"شرایط استفادهٔ Cloudflare WARP را می‌پذیرم.","I accept the Cloudflare WARP terms."))
+            }
+            if(mode=="wg" || mode=="masque") {
+                WarpTest(fa,mode,transport,agree,region,busy,{busy=it}) { node,connect ->
+                    val old=store.profiles.value.firstOrNull { it.rawConfig==node.rawConfig && it.routeOptions==node.routeOptions }
+                    val picked=old ?: node
+                    if(old==null) store.addProfile(picked)
+                    store.selectProfile(picked.id)
+                    if(store.selectedProfileId.value==picked.id) {
+                        if(connect) easyConnect(picked) else message=L(fa,"مقصد ذخیره و انتخاب شد.","Endpoint saved and selected.")
+                    } else message=L(fa,"ذخیره نشد.","Save failed.")
+                }
             }
             OutlinedButton(enabled=agree && !busy,onClick={
                 busy=true

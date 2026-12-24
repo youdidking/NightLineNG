@@ -43,7 +43,7 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     }
     val current = location
     NLCard {
-        ExitMap(current?.countryCode,settings.reducedMotion)
+        ExitMap(current?.countryCode,settings.reducedMotion,loading)
         Spacer(Modifier.height(NL.space8))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CountryBadge(current?.countryCode ?: "--")

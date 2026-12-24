@@ -159,46 +159,92 @@ internal fun BridgePicker(fa:Boolean,manual:String,selectedSource:String,apply:(
 }
 
 @Composable
-internal fun WarpTest(fa:Boolean,mode:String,transport:String,opts:RouteOptions,consent:Boolean,choose:(String)->Unit) {
+internal fun WarpTest(fa:Boolean,mode:String,transport:String,consent:Boolean,region:String,busy:Boolean,
+                     setBusy:(Boolean)->Unit,select:(ProfileConfig,Boolean)->Unit) {
     val ctx=LocalContext.current.applicationContext
-    key(mode,transport,consent) {
-        val scope=rememberCoroutineScope()
-        var job by remember { mutableStateOf<Job?>(null) }
-        var status by remember { mutableStateOf("") }
-        var rows by remember { mutableStateOf(emptyList<Pair<String,Int>>()) }
-        val candidates=if(mode=="wg") listOf("162.159.192.1:2408","188.114.97.1:500","162.159.195.1:1701","188.114.99.1:2408")
-            else listOf("162.159.198.1:443","162.159.198.2:443","162.159.198.3:443")
-        TextButton(enabled=consent,onClick={
-            if(job!=null) { job?.cancel();return@TextButton }
-            job=scope.launch {
-                yield()
-                rows=emptyList()
-                try {
-                    check(PattRuntime.keys(mode).all { File(PattRuntime.home(ctx),it).length()>0 })
-                    for((idx,peer) in candidates.withIndex()) {
-                        ensureActive()
-                        if(!idle()) break
-                        status="${idx+1}/${candidates.size} · $peer"
-                        val ms=withContext(Dispatchers.IO) {
-                            val port=findFreeTestPort(10808) ?: return@withContext -1
-                            val adapter=ProcessEngineAdapter(ctx,EngineType.PATT,"warpcheck")
-                            val test=ProfileConfig("warpcheck","WARP",preferredEngine=EngineType.PATT,
-                                rawConfig="patt://$mode/auto/$transport/auto",routeOptions=opts.copy(peer=peer,scan="auto",family="v4",quick=false))
-                            try {
-                                withTimeoutOrNull(14000L) {
-                                    if(adapter.start(test,RuntimeOptions(socksPort=port,routingPreset="ALL_PROXY"),port).isFailure ||
-                                        !adapter.verifyLocalListener(port)) -1
-                                    else TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",4500L)
-                                } ?: -1
-                            } finally { withContext(NonCancellable) { adapter.stop() } }
-                        }
-                        if(ms>0) rows=(rows+(peer to ms)).sortedBy { it.second }
+    val scope=rememberCoroutineScope()
+    val state by NightLineVpnService.serviceState.collectAsState()
+    val readyToStart=state==ConnectionState.DISCONNECTED || state==ConnectionState.ERROR
+    var job by remember { mutableStateOf<Job?>(null) }
+    var status by remember(mode,transport,region) { mutableStateOf("") }
+    var rows by remember(mode,transport,region) { mutableStateOf(emptyList<Pair<ProfileConfig,Int>>()) }
+    var manual by remember(mode) { mutableStateOf(false) }
+    var input by remember(mode) { mutableStateOf("") }
+    val peers=if(mode=="wg") listOf("162.159.192.1:2408","188.114.97.1:500","162.159.195.1:1701","188.114.99.1:2408")
+        else listOf("162.159.198.1:443","162.159.198.2:443","162.159.198.3:443")
+    fun start(easy:Boolean) {
+        if(busy || job!=null || !consent || !idle()) return
+        val supplied=input.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val endpoints=if(!easy && supplied.isNotEmpty()) supplied else peers
+        if(endpoints.size>12 || endpoints.any { !ProfileOptionRules.isValidAetherEndpoint(it) }) {
+            status=L(fa,"حداکثر ۱۲ مقصد معتبر وارد کنید.","Enter up to 12 valid endpoints.")
+            return
+        }
+        val methods=if(mode=="masque" && transport=="auto") listOf("h3","h2") else listOf(transport)
+        val tests=endpoints.flatMap { host -> methods.map { method ->
+            ProfileConfig(java.util.UUID.randomUUID().toString(),"WARP · "+mode.uppercase()+" · "+host,"Built-in",
+                preferredEngine=EngineType.PATT,rawConfig="patt://$mode/${region.ifBlank { "auto" }}/$method/auto",
+                routeOptions=RouteOptions(peer=host,family=if(host.startsWith("[")) "v6" else "v4",quick=false))
+        } }
+        job=scope.launch {
+            yield()
+            setBusy(true)
+            rows=emptyList()
+            try {
+                status=L(fa,"بررسی حساب…","Checking account…")
+                val ready=withContext(Dispatchers.IO) { PattRuntime.keys(mode).all { File(PattRuntime.home(ctx),it).length()>0 } }
+                if(!ready && PattRuntime.register(ctx,mode)!="ok") {
+                    status=L(fa,"ثبت حساب انجام نشد. ثبت کلید را بررسی کنید.","Registration failed. Check key registration.")
+                    return@launch
+                }
+                for((i,node) in tests.withIndex()) {
+                    ensureActive()
+                    if(!idle()) break
+                    status="${i+1}/${tests.size} · ${node.routeOptions?.peer} · "+node.rawConfig.split('/')[4].uppercase()
+                    val ms=withContext(Dispatchers.IO) {
+                        val port=findFreeTestPort(10808) ?: return@withContext -1
+                        val adapter=ProcessEngineAdapter(ctx,EngineType.PATT,"warpcheck")
+                        try {
+                            withTimeoutOrNull(22000L) {
+                                if(adapter.start(node,RuntimeOptions(socksPort=port,routingPreset="ALL_PROXY"),port).isFailure ||
+                                    !adapter.verifyLocalListener(port)) return@withTimeoutOrNull -1
+                                val a=TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",4000L)
+                                if(a<=0) return@withTimeoutOrNull -1
+                                ensureActive()
+                                val b=TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",4000L)
+                                if(b>0) (a+b)/2 else -1
+                            } ?: -1
+                        } catch(c:CancellationException) { throw c } catch(_:Exception) { -1 } finally { withContext(NonCancellable) { adapter.stop() } }
                     }
-                    status=if(rows.isEmpty()) L(fa,"هیچ مسیری تأیید نشد.","No verified route.") else L(fa,"برای انتخاب روی نتیجه بزنید.","Tap to use a result.")
-                } catch(c:CancellationException) { status="";throw c } catch(e:Exception) { status=L(fa,"کلید و اتصال را بررسی کنید.","Check registration and connectivity.") } finally { job=null }
-            }
-        }) { Text(if(job==null) L(fa,"مقایسهٔ مقصدهای WARP","Compare WARP endpoints") else L(fa,"لغو","Cancel")) }
-        if(status.isNotEmpty()) Text(status)
-        rows.forEach { (peer,ms) -> TextButton(enabled=job==null,onClick={choose(peer)}) { Text("$peer · $ms ms") } }
+                    if(ms>0) rows=(rows+(node to ms)).sortedBy { it.second }
+                }
+                ensureActive()
+                status=if(rows.isEmpty()) L(fa,"مسیر تأیید نشد.","No verified route.") else L(fa,"نتایج به ترتیب تأخیر","Results by latency")
+                if(easy && rows.isNotEmpty() && idle()) select(rows.first().first,true)
+            } catch(c:CancellationException) { status="";throw c } catch(_:Exception) { status=L(fa,"بررسی ناتمام ماند.","Test interrupted.") } finally { setBusy(false);job=null }
+        }
+    }
+    if(!readyToStart) Text(L(fa,"برای تست، اتصال فعلی را قطع کنید.","Disconnect before testing."))
+    if(job!=null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        TextButton(onClick={job?.cancel()}) { Text(L(fa,"لغو بررسی","Cancel test")) }
+    } else {
+        Button(onClick={start(true)},enabled=consent && !busy && readyToStart,modifier=Modifier.fillMaxWidth()) {
+            Text(L(fa,"اتصال آسان · بهترین مقصد","Easy connect · best endpoint"))
+        }
+        TextButton(onClick={manual=!manual}) { Text(L(fa,"اسکن IP و پورت","Scan IP and port")) }
+        if(manual) {
+            OutlinedTextField(input,{input=it.take(900)},label={Text("IP:Port")},placeholder={Text(peers.take(2).joinToString("\n"))},
+                modifier=Modifier.fillMaxWidth(),maxLines=5)
+            Text(L(fa,"یک مقصد در هر خط، حداکثر ۱۲ مورد. برای فهرست پیشنهادی خالی بگذارید.",
+                "One endpoint per line, up to 12. Leave blank for suggestions."))
+            OutlinedButton(onClick={start(false)},enabled=consent && !busy && readyToStart) { Text(L(fa,"شروع اسکن","Scan endpoints")) }
+        }
+    }
+    if(status.isNotBlank()) Text(status)
+    rows.forEach { (node,ms) ->
+        TextButton(enabled=!busy && readyToStart,onClick={select(node,false)}) {
+            Text("${node.routeOptions?.peer} · "+node.rawConfig.split('/')[4].uppercase()+" · $ms ms")
+        }
     }
 }
