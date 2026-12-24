@@ -170,6 +170,8 @@ internal fun ChoiceChips(
                 selected = selected == value,
                 enabled = enabled,
                 onClick = { onSelected(value) },
+                shape=MaterialTheme.shapes.medium,
+                leadingIcon=if(selected==value) { { Icon(Icons.Rounded.Check,null,Modifier.size(16.dp)) } } else null,
                 label = { Text(label) },
                 modifier = Modifier.heightIn(min = NL.touch)
             )
@@ -330,12 +332,12 @@ internal fun IconMenu(
     description: String,
     entries: List<MenuEntry?>
 ) {
-    var open by remember { mutableStateOf(false) }
+    var menuVisible by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { menuVisible = true }) {
             Icon(icon, contentDescription = description)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = menuVisible, onDismissRequest = { menuVisible = false },modifier=Modifier.heightIn(max=450.dp)) {
             // An absent optional entry must not leave a stray divider.
             entries.filterIndexed { index, entry ->
                 entry != null || (index > 0 && entries[index - 1] != null &&
@@ -345,13 +347,14 @@ internal fun IconMenu(
                     HorizontalDivider()
                 } else {
                     DropdownMenuItem(
-                        text = { Text(entry.label) },
+                        text = { Text(entry.label,style=MaterialTheme.typography.titleSmall,
+                            color=if(entry.checked && entry.enabled) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current) },
                         enabled = entry.enabled,
                         trailingIcon = if (entry.checked) {
                             { Icon(Icons.Rounded.Check, contentDescription = null) }
                         } else null,
                         onClick = {
-                            open = false
+                            menuVisible = false
                             entry.onClick()
                         }
                     )
@@ -406,8 +409,8 @@ internal fun NavRow(title: String, value: String? = null, leading: (@Composable 
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 2,
+                softWrap = true,
                 overflow = TextOverflow.Ellipsis
             )
             if (!value.isNullOrBlank()) {
@@ -415,8 +418,8 @@ internal fun NavRow(title: String, value: String? = null, leading: (@Composable 
                     value,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis
                 )
             }

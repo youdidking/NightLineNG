@@ -24,12 +24,23 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
             style = MaterialTheme.typography.bodySmall)
         return
     }
+    val ctx=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val physical=physicalNetwork(fa)
+    var request by remember(physical) { mutableIntStateOf(0) }
+    var origin by remember(physical,request) { mutableStateOf<SourceAddress?>(null) }
+    var pending by remember(physical,request) { mutableStateOf(request>0) }
+    LaunchedEffect(physical,request) {
+        if(request>0 && physical!=null) {
+            origin=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lookupSource(ctx,physical,fa) }
+            pending=false
+        }
+    }
     var once by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val enabled = settings.onlineCountryLookup || once
-    var location by remember(port, enabled, refresh) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
-    var loading by remember(port, enabled, refresh) { mutableStateOf(enabled) }
-    LaunchedEffect(port, enabled, refresh) {
+    var location by remember(physical, port, enabled, refresh) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
+    var loading by remember(physical, port, enabled, refresh) { mutableStateOf(enabled) }
+    LaunchedEffect(physical, port, enabled, refresh) {
         if (enabled) {
             location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
@@ -43,7 +54,31 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     }
     val current = location
     NLCard {
-        ExitMap(current?.countryCode,settings.reducedMotion,loading)
+        ExitMap(current?.countryCode,settings.reducedMotion,loading,origin?.location?.countryCode)
+        Text(L(fa,"موقعیت تقریبی در سطح کشور","Approximate country locations"),style=MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(NL.space8))
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            CountryBadge(origin?.location?.countryCode ?: "--")
+            Column(Modifier.weight(1f)) {
+                Text(listOfNotNull(L(fa,"IP مبدأ","Source IP"),physical?.medium,physical?.carrier,origin?.provider)
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · "),style=MaterialTheme.typography.titleSmall)
+                val result=origin
+                if(result!=null) {
+                    Text(result.location.address,style=MonoStyle.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Ltr),
+                        color=MaterialTheme.colorScheme.secondary)
+                    Text(Locale("",result.location.countryCode).getDisplayCountry(if(fa) Locale("fa") else Locale.ENGLISH))
+                } else Text(when {
+                    physical==null -> L(fa,"شبکهٔ مستقیم در دسترس نیست","Direct network unavailable")
+                    pending -> L(fa,"در حال بررسی…","Checking…")
+                    request>0 -> L(fa,"پاسخی دریافت نشد","No response")
+                    else -> L(fa,"استعلام مستقیم، IP واقعی را به سرویس مکان‌یابی می‌فرستد.","Direct lookup discloses your public IP to a location service.")
+                },style=MaterialTheme.typography.bodySmall)
+            }
+            if(physical!=null) TextButton(enabled=!pending,onClick={ request=if(origin!=null) 0 else request+1 }) {
+                Text(if(origin!=null) L(fa,"پنهان","Hide") else L(fa,"بررسی","Check"))
+            }
+        }
+        HorizontalDivider()
         Spacer(Modifier.height(NL.space8))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CountryBadge(current?.countryCode ?: "--")

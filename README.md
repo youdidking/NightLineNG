@@ -9,11 +9,11 @@
 
 <div dir="rtl">
 
-## نایت‌لاین ۱٫۲٫۰
+## نایت‌لاین ۱٫۲٫۱
 
 [![Build](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml/badge.svg)](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml)
 [![Android](https://img.shields.io/badge/Android-7%2B-13A38A)](https://github.com/youdidking/NightLineNG/releases)
-[![Release](https://img.shields.io/badge/Release-1.2.0-814CD9)](https://github.com/youdidking/NightLineNG/releases/tag/v1.2.0)
+[![Release](https://img.shields.io/badge/Release-1.2.1-814CD9)](https://github.com/youdidking/NightLineNG/releases/tag/v1.2.1)
 
 نایت‌لاین یک کلاینت متن‌باز برای مدیریت VPN و پروکسی در اندروید است. اشتراک‌ها و سرورهایتان را یک‌جا نگه دارید، مسیرها را روی شبکهٔ خودتان مقایسه کنید و مشخص کنید کدام برنامه‌ها از تونل عبور کنند.
 
@@ -28,8 +28,8 @@
 </div>
 
 <table align="center">
-<tr><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/home.png" width="100%" alt="شفق"><br><b>شفق</b></td><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/coast.png" width="100%" alt="ساحل نئونی"><br><b>ساحل نئونی</b></td><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/frontier.png" width="100%" alt="غروب غرب"><br><b>غروب غرب</b></td></tr>
-<tr><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/paper.png" width="100%" alt="کاغذی"><br><b>کاغذی</b></td><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/emerald.png" width="100%" alt="زمرد"><br><b>زمرد</b></td><td align="center" width="33%"><img src="https://github.com/youdidking/NightLineNG/releases/download/v1.2.0/vintage.png" width="100%" alt="وینتیج"><br><b>وینتیج</b></td></tr>
+<tr><td align="center" width="33%"><img src="images/home.webp" width="100%" alt="شفق"><br><b>شفق</b></td><td align="center" width="33%"><img src="images/coast.webp" width="100%" alt="ساحل نئونی"><br><b>ساحل نئونی</b></td><td align="center" width="33%"><img src="images/frontier.webp" width="100%" alt="غروب غرب"><br><b>غروب غرب</b></td></tr>
+<tr><td align="center" width="33%"><img src="images/paper.webp" width="100%" alt="کاغذی"><br><b>کاغذی</b></td><td align="center" width="33%"><img src="images/emerald.webp" width="100%" alt="زمرد"><br><b>زمرد</b></td><td align="center" width="33%"><img src="images/vintage.webp" width="100%" alt="وینتیج"><br><b>وینتیج</b></td></tr>
 </table>
 
 <div dir="rtl">
@@ -48,13 +48,15 @@
 | --- | --- |
 | **Tor** | اتصال مستقیم با انتخاب کشور خروجی یا اتصال با پل‌های خودکار، عمومی و دستی |
 | **WARP و MASQUE** | ثبت حساب، اتصال آسان و بررسی فهرست شخصی IP و پورت |
-| **مدیریت نودها** | گروه‌بندی، جست‌وجو، سنجاق کردن، مرتب‌سازی و به‌روزرسانی اشتراک‌ها |
+| **مدیریت نودها** | ویرایش نود، انتخاب Xray یا sing-box برای لینک‌های سازگار، سنجاق کردن و ترتیب دستی |
 | **مسیریابی** | تعیین مسیر ترافیک ایران، قوانین سفارشی و انتخاب برنامه‌های داخل تونل |
 | **به‌روزرسانی** | بررسی نسخهٔ پایدار Xray و sing-box و نصب بستهٔ سازگار از بخش وضعیت هسته‌ها |
-| **انتقال** | کپی و ارسال لینک، Base64 برای چند نود سازگار و JSON برای پیکربندی سفارشی |
+| **انتقال** | اسکن و ارسال QR، کپی لینک، Base64 برای چند نود سازگار و JSON برای پیکربندی سفارشی |
 | **اتصال** | Xray، sing-box، WireGuard، AmneziaWG، سایفون، Tor و پروکسی محلی |
 
-**حریم خصوصی** · لینک کانفیگ ممکن است رمز یا کلید خصوصی داشته باشد. آن را فقط به گیرندهٔ مورد اعتماد بدهید. Base64 اطلاعات را محرمانه نمی‌کند.
+**نقشهٔ اتصال** · IP خروجی از مسیر اتصال بررسی می‌شود. برای دیدن IP مبدأ و اپراتور، در خانه «بررسی» را بزنید. موقعیت‌ها در سطح کشور نمایش داده می‌شوند.
+
+**حریم خصوصی** · استعلام مبدأ، IP واقعی را به سرویس مکان‌یابی می‌فرستد. لینک کانفیگ ممکن است رمز یا کلید خصوصی داشته باشد. آن را فقط به گیرندهٔ مورد اعتماد بدهید. Base64 اطلاعات را محرمانه نمی‌کند.
 
 <details>
 <summary>تفاوت تست‌ها چیست؟</summary>

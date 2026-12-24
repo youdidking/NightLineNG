@@ -100,6 +100,30 @@ class NightLineStore(context: Context) {
         true
     }
 
+    fun saveNode(before:ProfileConfig,after:ProfileConfig):Boolean=synchronized(lock) {
+        val all=_profiles.value
+        if(before !in all || before.id!=after.id || after.name.isBlank() || after.group.isBlank() ||
+            after.name.length>160 || after.group.length>60 ||
+            (after.group!=before.group && _subscriptions.value.any { it.name.equals(after.group,true) }) ||
+            (after.dpiRoute!=null && !after.supportsDpi)) return@synchronized false
+        val key=duplicateKey(after)
+        if(key!=duplicateKey(before) && all.any { it.id!=after.id && duplicateKey(it)==key }) return@synchronized false
+        val next=all.map { if(it.id==before.id) after else it }
+        if(next.any { (it.id==after.id || it.chainProfileId==after.id) && chainErrorIn(next,it.id)!=null }) return@synchronized false
+        applyProfiles(next)
+        after in _profiles.value
+    }
+
+    fun moveNode(id:String,other:String):Boolean=synchronized(lock) {
+        val list=_profiles.value.toMutableList()
+        val a=list.indexOfFirst { it.id==id }
+        val b=list.indexOfFirst { it.id==other }
+        if(a<0 || b<0 || a==b) return@synchronized false
+        java.util.Collections.swap(list,a,b)
+        applyProfiles(list)
+        _profiles.value==list
+    }
+
     fun saveTrial(snapshot:ProfileConfig,uri:String,ms:Int):Boolean=synchronized(lock) {
         val current=_profiles.value.find { it.id==snapshot.id } ?: return@synchronized false
         if(ms<=0 || !current.supportsDpi || current.rawConfig!=snapshot.rawConfig ||
@@ -311,7 +335,7 @@ class NightLineStore(context: Context) {
             return@withContext "Invalid subscription URL."
         }
         val fetched = runCatching {
-            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/1.2.0" })
+            val builder = Request.Builder().url(sub.url).header("User-Agent", sub.userAgent.ifBlank { "NightLineNG/${com.nightline.ng.BuildConfig.VERSION_NAME}" })
             sub.etag?.let { builder.header("If-None-Match", it) }
             httpClient.newCall(builder.build()).execute().use { resp ->
                 when {
@@ -723,7 +747,7 @@ class NightLineStore(context: Context) {
             }.getOrDefault(raw)
             else -> raw
         }
-        return profile.group.trim().lowercase()+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions+"\n"+profile.dpiRoute+"\n"+profile.psiphonMode+"\n"+profile.psiphonRegion+"\n"+profile.chainProfileId
+        return profile.group.trim().lowercase()+"\n"+profile.preferredEngine.name+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions+"\n"+profile.dpiRoute+"\n"+profile.psiphonMode+"\n"+profile.psiphonRegion+"\n"+profile.chainProfileId
     }
 
     fun copyToGroup(ids:Set<String>,group:String):Int = synchronized(lock) {

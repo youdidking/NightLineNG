@@ -195,7 +195,7 @@ object NodeAnalyzer {
         return validExit(value("ip"), value("loc"))
     }
 
-    private fun validExit(ip: String, country: String): ExitLocation? = runCatching {
+    internal fun validExit(ip: String, country: String): ExitLocation? = runCatching {
         val code = country.uppercase(java.util.Locale.ROOT)
         if (code !in LocaleCountries.codes && code != "XK") return null
         if (':' in ip) {

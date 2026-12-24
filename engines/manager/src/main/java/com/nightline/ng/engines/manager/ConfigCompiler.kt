@@ -443,7 +443,8 @@ object ConfigCompiler {
               "tag": "http-in",
               "port": ${socksPort + 1},
               "listen": "127.0.0.1",
-              "protocol": "http"
+              "protocol": "http",
+              $sniffing
             }
           ],
           "outbounds": [
@@ -826,7 +827,7 @@ object ConfigCompiler {
             "This Shadowsocks link is missing its server or credentials."
         }
         val credentials = if (userInfo.contains(":")) {
-            URLDecoder.decode(userInfo, "UTF-8")
+            if(main.contains("@")) URLDecoder.decode(userInfo.replace("+","%2B"), "UTF-8") else userInfo
         } else {
             decodeBase64(userInfo)
                 ?: throw IllegalArgumentException("This Shadowsocks link has unreadable credentials.")
@@ -935,7 +936,7 @@ object ConfigCompiler {
      * through the proxy for everything else. No silent clear-text fallback
      * for foreign names, and no legacy "address" server.
      */
-    private fun singBoxDns(opts: RuntimeOptions, proxyTag: String): String {
+    private fun singBoxDns(opts: RuntimeOptions, proxyTag: String, rulesDir:String): String {
         val plain = opts.dnsServer.trim().takeIf {
             ipv4Regex.matches(it) || (it.contains(":") && ipv6Regex.matches(it))
         } ?: "1.1.1.1"
@@ -966,7 +967,9 @@ object ConfigCompiler {
             remote
         )
         val rules = if (opts.routingPreset == "IRAN_DIRECT") {
-            ""","rules":[{"domain_suffix":[".ir"],"server":"direct-dns"}]"""
+            val listed=if(rulesDir.isNotBlank() && File(rulesDir,"geosite-ir.srs").length()>0)
+                """,{"rule_set":["geosite-ir"],"server":"direct-dns"}""" else ""
+            ""","rules":[{"domain_suffix":[".ir"],"server":"direct-dns"}$listed]"""
         } else ""
         val strategy = when {
             !opts.enableIpv6 -> "ipv4_only"
@@ -1041,9 +1044,7 @@ object ConfigCompiler {
             if (tags.isNotEmpty()) {
                 rules.add("""{"rule_set":${arr(tags)},${singBoxAction(iranTag)}}""")
             }
-            if (geosite == null) {
-                rules.add("""{"domain_suffix":[".ir"],${singBoxAction(iranTag)}}""")
-            }
+            rules.add("""{"domain_suffix":[".ir"],${singBoxAction(iranTag)}}""")
         }
         if (opts.bypassLan) rules.add("""{"ip_is_private":true,"outbound":"direct"}""")
 
@@ -1143,7 +1144,9 @@ object ConfigCompiler {
             val port = if (uri.port > 0) uri.port else 443
             val query = parseQuery(uri.rawQuery)
             val sni = query["sni"]?.takeIf { it.isNotBlank() } ?: host
-            val userInfo = uri.userInfo ?: ""
+            val auth=uri.userInfo.orEmpty()
+            val userInfo=if(uri.scheme.lowercase() in setOf("socks","socks5","http") && auth.isNotBlank() && ':' !in auth)
+                decodeBase64(auth)?.takeIf { ':' in it } ?: auth else auth
             when {
                 lower.startsWith("hysteria://") -> {
                     require(query["protocol"].orEmpty().lowercase() in setOf("", "udp")) { "Hysteria supports UDP here" }
@@ -1269,7 +1272,7 @@ object ConfigCompiler {
         return """
         {
           "log": { "level": ${q(singBoxLogLevel(opts.logLevel))} },
-          "dns": ${singBoxDns(opts, "proxy")},
+          "dns": ${singBoxDns(opts, "proxy",rulesDir)},
           "inbounds": [ ${singBoxInbound(socksPort)} ],
           "outbounds": [
             $mainOutbound,
@@ -1343,7 +1346,7 @@ object ConfigCompiler {
         return """
         {
           "log": { "level": ${q(singBoxLogLevel(opts.logLevel))} },
-          "dns": ${singBoxDns(opts, "wg-out")},
+          "dns": ${singBoxDns(opts, "wg-out",rulesDir)},
           "inbounds": [ ${singBoxInbound(socksPort)} ],
           "endpoints": [
             {

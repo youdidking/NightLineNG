@@ -63,10 +63,10 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         LaunchedEffect(reload) {
             loading=true
             problem=false
-            countries=emptyList()
+
             try {
                 rows=FirefoxCore.list(ctx)
-                if(rows.any { it.ready }) countries=FirefoxCore.countries(ctx)
+                countries=if(rows.any { it.ready }) FirefoxCore.countries(ctx) else emptyList()
             } catch(c:CancellationException) { throw c } catch(e:Exception) { problem=true }
             finally { loading=false }
         }
@@ -82,6 +82,26 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
     }
     NLCard {
         if(fox) {
+            val active=rows.firstOrNull { it.active } ?: rows.firstOrNull { it.ready }
+            val exact=saved.firstOrNull { it.rawConfig==route.uri && it.id==selected }
+                ?: saved.firstOrNull { it.rawConfig==route.uri }
+            val via=exact?.chainProfileId?.let { id -> saved.find { it.id==id } }
+            FirefoxHeader(fa,choice,mode,active,via?.name ?: exact?.dpiRoute?.let { "TCP" })
+            if(via!=null || exact?.dpiRoute!=null) {
+                OutlinedButton(onClick={
+                    val node=exact ?: return@OutlinedButton
+                    val direct=saved.firstOrNull { it.rawConfig==route.uri && it.chainProfileId==null && it.dpiRoute==null }
+                    if(direct!=null) store.selectProfile(direct.id)
+                    else {
+                        val copy=node.copy(id=UUID.randomUUID().toString(),name=node.name+" · "+L(fa,"مستقیم","Direct"),
+                            group="Built-in",chainProfileId=null,dpiRoute=null,lastPingMs=null,lastTestedMillis=null,
+                            lastTestType=null,successCount=0,failureCount=0)
+                        store.addProfile(copy)
+                        store.selectProfile(copy.id)
+                    }
+                }) { Text(L(fa,"انتخاب نسخهٔ مستقیم","Select direct profile")) }
+            }
+            SectionLabel(L(fa,"حساب Mozilla","Mozilla account"))
             if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             rows.forEach { row ->
                 val title=(if(row.active) "✓ " else "")+row.email+
@@ -101,13 +121,13 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 OutlinedButton(onClick={accounts=true},enabled=!loading) { Text(L(fa,"ورود با Mozilla","Mozilla sign-in")) }
                 TextButton(onClick={reload++},enabled=!loading) { Text(L(fa,"تازه‌سازی","Refresh")) }
             }
-            Text(L(fa,"موقعیت","Location"))
+            SectionLabel(L(fa,"موقعیت","Location")+" · "+countries.size)
             ChoiceChips(listOf("auto" to L(fa,"پیشنهادی","Recommended"),"fastest" to L(fa,"سریع‌ترین","Fastest")),choice) { choice=it }
             if(choice.length==2 && choice !in countries) Text(L(fa,"کشور ذخیره‌شده","Saved region")+" · "+choice)
             if(countries.isNotEmpty()) CountryMenu(fa,choice.takeIf { it.length==2 }.orEmpty(),countries) { choice=it.ifEmpty { "auto" } }
-            Text(L(fa,"پروتکل انتقال","Transport"))
+            SectionLabel(L(fa,"پروتکل انتقال","Transport"))
             ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1"),mode) { mode=it }
-            Text(L(fa,"نسخهٔ IP سرور","Upstream IP version"))
+            SectionLabel(L(fa,"نسخهٔ IP سرور","Upstream IP version"))
             ChoiceChips(listOf("auto" to "Auto","dual" to "Dual","ipv4" to "IPv4","ipv6" to "IPv6",
                 "ipv6_first" to L(fa,"اول IPv6","Prefer IPv6")),param) { param=it }
             Text(L(fa,"برای استفاده از مسیر ورودی، پس از ذخیره از منوی نود «زنجیره» را بزنید.",
@@ -141,8 +161,10 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 onClick={applyToNode(route.uri)}) { Text(L(fa,"اعمال روی نود","Apply to node")) }
             if(target?.dpiRoute!=null) TextButton(onClick={applyToNode(null)}) { Text(L(fa,"غیرفعال کردن","Disable")) }
         } else {
-        Button(onClick={
-            val id=saved.find { it.rawConfig==route.uri }?.id ?: UUID.randomUUID().toString()
+        Button(enabled=rows.any { it.ready } && !loading,modifier=Modifier.fillMaxWidth(),onClick={
+            val id=saved.find { it.rawConfig==route.uri && it.id==selected }?.id
+                ?: saved.find { it.rawConfig==route.uri && it.chainProfileId==null && it.dpiRoute==null }?.id
+                ?: UUID.randomUUID().toString()
             if(saved.none { it.id==id }) store.addProfile(ProfileConfig(id,"Firefox VPN · "+choice.uppercase(),"Built-in",
                 preferredEngine=route.engine,rawConfig=route.uri))
             store.selectProfile(id)

@@ -365,9 +365,16 @@ internal fun HomeScreen(
         }
 
         if(activeProfile!=null && !dnsOnly) {
+            val runningPreset by NightLineVpnService.runningPreset.collectAsStateWithLifecycle()
+            val preset=if(active) com.nightline.ng.data.model.RoutingPreset.entries.find { it.name==runningPreset }
+                ?: settings.routingPreset else settings.routingPreset
             RouteTiles(isFa,remember(activeProfile) { describeRoute(activeProfile).type },
-                if(isFa) settings.routingPreset.labelFa else settings.routingPreset.labelEn,
+                if(activeProfile.kind==ProfileKind.AMNEZIAWG) "AllowedIPs" else if(isFa) preset.labelFa else preset.labelEn,
                 onOpenNodes,{onOpenEngine(SettingsPage.ROUTING)})
+            if(active && preset!=settings.routingPreset && activeProfile.kind!=ProfileKind.AMNEZIAWG) {
+                Text(L(isFa,"برای اعمال مسیر جدید، دوباره متصل شوید.","Reconnect to use the new routing preset."),
+                    color=MaterialTheme.colorScheme.tertiary,style=MaterialTheme.typography.labelMedium)
+            }
         }
         if (!active) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

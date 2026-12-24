@@ -65,7 +65,15 @@ internal class ExtraEngine(private val context:Context,override val type:EngineT
             closeNow()
             if(t is CancellationException) throw t
             state.value=ConnectionState.ERROR
-            Result.failure(IllegalStateException(if(type==EngineType.VEC) "VEC could not start. Check port and core status." else if(t.message=="Sign in to Firefox VPN first") "Firefox VPN: sign in under Settings > Firefox VPN." else "Firefox VPN failed. Check sign-in, location and transport."))
+            val problem=when {
+                type==EngineType.VEC -> IllegalStateException("VEC could not start. Check port and core status.")
+                t is FirefoxCore.Failure -> t
+                t is java.net.SocketTimeoutException -> FirefoxCore.Failure("Local service timed out")
+                t is java.io.IOException -> FirefoxCore.Failure("Local service I/O failed")
+                t is org.json.JSONException -> FirefoxCore.Failure("Unexpected local API response")
+                else -> FirefoxCore.Failure("Check core installation and profile settings")
+            }
+            Result.failure(problem)
         }
     }
     override suspend fun verifyLocalListener(socksPort:Int)=withContext(Dispatchers.IO) { alive() && socksPort==port && localSocksReady(port) }

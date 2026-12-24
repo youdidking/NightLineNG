@@ -87,7 +87,7 @@ private const val REAL_BATCH_LIMIT = 12
  * tests and housekeeping are one menu, and everything about a single node is
  * in that node's own menu (the v2rayNG/NekoBox layout). Tapping a row selects
  * it. Country comes from the stored profile, filled in at import; there is no
- * country button. A stored config is never shown back, so editing is the name.
+ * country button. Editing and QR export are opt-in within a secure window.
  */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -110,6 +110,8 @@ fun NodesScreen(
     var multi by remember { mutableStateOf(false) }
     var batch by remember { mutableStateOf(emptySet<String>()) }
     fun toggle(id:String) { batch=if(id in batch) batch-id else batch+id }
+    var qrNode by remember { mutableStateOf<ProfileConfig?>(null) }
+    qrNode?.let { node -> ShareNodeQr(node,isFa) { qrNode=null } }
     var shareRows by remember { mutableStateOf(emptyList<ProfileConfig>()) }
     var copyNote by remember { mutableStateOf("") }
     if(shareRows.isNotEmpty()) {
@@ -167,10 +169,15 @@ fun NodesScreen(
                 "Includes passwords or private keys. Base64 is not encryption. Only portable profiles are copied. Automatic WARP uses the default endpoint."))},
             confirmButton={Column {
                 TextButton(enabled=!working,onClick={copyLinks(false,true)}) { Text(L(isFa,"اشتراک‌گذاری","Share")) }
+                if(snapshot.size==1) TextButton(enabled=!working,onClick={qrNode=snapshot.first();shareRows=emptyList()}) { Text("QR") }
                 TextButton(enabled=!working,onClick={copyLinks(false)}) { Text(if(rawJson) "JSON" else L(isFa,"کپی لینک","Copy URI")) }
                 if(!rawJson) TextButton(enabled=!working,onClick={copyLinks(true)}) { Text("Base64") }
             }},
             dismissButton={TextButton(onClick={shareRows=emptyList()}) { Text(L(isFa,"لغو","Cancel")) }})
+    }
+    var inspecting by remember { mutableStateOf<ProfileConfig?>(null) }
+    inspecting?.let { node ->
+        NodeEditor(node,store,isFa) { inspecting=null }
     }
     var copyIds by remember { mutableStateOf(emptySet<String>()) }
     var sortMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("TEST") }
@@ -264,6 +271,7 @@ fun NodesScreen(
                     nodeDescriptor(profile,isFa).lowercase().contains(q))
         }
         when (sortMode) {
+            "MANUAL" -> filtered.toList()
             "NAME" -> filtered.sortedWith(
                 compareByDescending<ProfileConfig> { it.pinned }.thenBy { it.name.lowercase() }
             )
@@ -316,7 +324,7 @@ fun NodesScreen(
     val liveNode by NightLineVpnService.runningProfile.collectAsStateWithLifecycle()
     val state by NightLineVpnService.serviceState.collectAsStateWithLifecycle()
     fun live(p:ProfileConfig)=NightLineVpnService.serviceState.value==ConnectionState.CONNECTED &&
-        NightLineVpnService.runningProfile.value?.let { node -> node.id==p.id && node.rawConfig==p.rawConfig &&
+        NightLineVpnService.runningProfile.value?.let { node -> node.id==p.id && node.preferredEngine==p.preferredEngine && node.rawConfig==p.rawConfig &&
             node.dpiRoute==p.dpiRoute && node.psiphonMode==p.psiphonMode && node.chainProfileId==p.chainProfileId && node.routeOptions==p.routeOptions && node.aether==p.aether && node.tor==p.tor }==true && p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
     fun canStart(p:ProfileConfig)=onStartTest!=null && state in setOf(ConnectionState.DISCONNECTED,ConnectionState.ERROR) &&
         p.preferredEngine!=EngineType.AMNEZIAWG && p.rawConfig!="nightline:dns"
@@ -414,7 +422,7 @@ fun NodesScreen(
                         val port=findFreeTestPort(opts.socksPort) ?: return@withContext -1
                         val temp=MultiCoreEngineManager(context.applicationContext)
                         try {
-                            withTimeoutOrNull(105000L) {
+                            withTimeoutOrNull(if(p.preferredEngine==EngineType.FIREFOX) 230000L else 105000L) {
                                 val isolated=opts.copy(socksPort=port,chainProfileId="",routingPreset="ALL_PROXY",
                                     customBlock="",customDirect="",customProxy="")
                                 if(!available() || temp.startSession(p,isolated,port,null).isFailure || !available()) -1
@@ -520,6 +528,9 @@ fun NodesScreen(
                     MenuEntry("QR") {
                         qrLauncher.launch(
                             ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setCaptureActivity(com.nightline.ng.PortraitScanner::class.java)
+                                .setOrientationLocked(false).setBeepEnabled(false)
+                                .setPrompt(L(isFa,"کد را داخل مربع نگه دارید","Center the QR code in the square"))
                         )
                     },
                     MenuEntry(L(isFa, "فایل", "File")) {
@@ -549,6 +560,7 @@ fun NodesScreen(
                         enabled = !busy && targetsInView.isNotEmpty()
                     ) { autoSelect() },
                     null,
+                    MenuEntry(L(isFa,"ترتیب دستی","Manual order"),checked=sortMode=="MANUAL") { sortMode="MANUAL" },
                     MenuEntry(
                         L(isFa, "مرتب‌سازی: تست", "Sort: test results"),
                         checked = sortMode == "TEST"
@@ -749,6 +761,13 @@ fun NodesScreen(
                             if(!multi) OverflowMenu(
                                 description = profile.label,
                                 entries = listOf(
+                                    MenuEntry(L(isFa,"جزئیات و ویرایش","Details & edit")) { inspecting=profile },
+                                    if(sortMode=="MANUAL") MenuEntry(L(isFa,"بالا بردن","Move up")) {
+                                        visible.getOrNull(visible.indexOf(profile)-1)?.let { store.moveNode(profile.id,it.id) }
+                                    } else null,
+                                    if(sortMode=="MANUAL") MenuEntry(L(isFa,"پایین بردن","Move down")) {
+                                        visible.getOrNull(visible.indexOf(profile)+1)?.let { store.moveNode(profile.id,it.id) }
+                                    } else null,
                                     if(state==ConnectionState.CONNECTED && liveNode?.id==profile.id && live(profile)) MenuEntry(L(isFa,"پینگ تونل فعال","Test active tunnel"),enabled=!busy) { testTunnel(profile,false) }
                                     else if(profile.preferredEngine==EngineType.AMNEZIAWG)
                                         MenuEntry(L(isFa,"پینگ مقصد · ICMP","Endpoint ping · ICMP"),enabled=!busy && canProbeIdle(state)) { realTest(listOf(profile)) }

@@ -72,19 +72,21 @@ class ProcessEngineAdapter(
 
     private fun ensureBundledRuleData(): File = synchronized(rulesLock) {
         val rulesDir = File(context.filesDir, "rules").apply { mkdirs() }
+        val packaged=File(context.applicationInfo.sourceDir).lastModified()
         listOf(
             "geoip.dat", "geosite.dat", "geosite-ir.srs", "geoip-ir.srs",
             "geosite-category-ads-all.srs", "geosite-malware.srs", "geosite-phishing.srs",
             "geosite-cryptominers.srs", "geoip-malware.srs", "geoip-phishing.srs"
         ).filter { if(type==EngineType.XRAY) it.endsWith(".dat") else it.endsWith(".srs") }.forEach { fileName ->
             val target = File(rulesDir, fileName)
-            if (!target.exists() || target.length() == 0L) {
+            val previous=target.lastModified()
+            if (target.length()==0L || previous<packaged) {
                 runCatching {
                     context.assets.open("rules/$fileName").use { input ->
                         val temp = File.createTempFile("bundle-", ".tmp", rulesDir)
                         try {
                             temp.outputStream().use { output -> input.copyTo(output) }
-                            if (target.length() == 0L) check(temp.length() > 0L && temp.renameTo(target))
+                            if (target.lastModified()==previous) check(temp.length() > 0L && temp.renameTo(target))
                         } finally { temp.delete() }
                     }
                 }
@@ -231,6 +233,15 @@ class ProcessEngineAdapter(
         val hasGeo = File(rulesDir, "geoip.dat").length() > 0L &&
             File(rulesDir, "geosite.dat").length() > 0L
 
+        if(type in setOf(EngineType.XRAY,EngineType.SINGBOX) && options.routingPreset in setOf("IRAN_DIRECT","IRAN_BLOCK")) {
+            val installed=if(type==EngineType.XRAY) hasGeo else
+                listOf("geoip-ir.srs","geosite-ir.srs").all { File(rulesDir,it).length()>0 }
+            if(!installed) {
+                _state.value=ConnectionState.ERROR
+                return@withContext Result.failure(IllegalStateException("Iran routing data missing. Update rules and reconnect."))
+            }
+            LogBus.log(type.displayName,"Iran domain and IP tables available · "+options.routingPreset)
+        }
         val safeTagEarly = instanceTag.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
             .ifBlank { "main" }
         var pattCommand = emptyList<String>()
@@ -291,7 +302,12 @@ class ProcessEngineAdapter(
                 options = options,
                 rulesDir = rulesDir.absolutePath,
                 chainSocksPort = chainSocksPort
-                )
+                ).let { rendered ->
+                    if(type in setOf(EngineType.XRAY,EngineType.SINGBOX) && profile.wireGuard==null &&
+                        profile.rawConfig.trimStart().startsWith("{") && options.routingPreset in setOf("IRAN_DIRECT","IRAN_BLOCK"))
+                        IranJson.apply(rendered,type,rulesDir,options.routingPreset=="IRAN_BLOCK")
+                    else rendered
+                }
             }
         }.getOrElse { err ->
             _state.value = ConnectionState.ERROR

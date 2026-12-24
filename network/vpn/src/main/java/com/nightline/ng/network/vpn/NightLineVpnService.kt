@@ -122,6 +122,8 @@ abstract class NightLineVpnService : VpnService() {
         const val EXTRA_FRAGMENT = "extra_fragment"
         private val _runningProfile = MutableStateFlow<ProfileConfig?>(null)
         val runningProfile = _runningProfile.asStateFlow()
+        private val _runningPreset=MutableStateFlow<String?>(null)
+        val runningPreset=_runningPreset.asStateFlow()
         private val _runningPort = MutableStateFlow<Int?>(null)
         val runningPort = _runningPort.asStateFlow()
         const val CHANNEL_ID = "nightline_vpn_channel"
@@ -321,6 +323,7 @@ abstract class NightLineVpnService : VpnService() {
             val profile = request.profile
             val chainProfile = request.chain
             _runningProfile.value = profile
+            _runningPreset.value=options.routingPreset
             _runningPort.value = options.socksPort
             val name = profile.label.trim().ifBlank { "NightLineNG" }.take(80)
             stage(
@@ -1023,6 +1026,7 @@ abstract class NightLineVpnService : VpnService() {
                 }
         }
         _runningProfile.value = null
+        _runningPreset.value=null
         _runningPort.value = null
         _trafficStats.value = TrafficStats()
         _pathDelay.value = null
@@ -1097,6 +1101,7 @@ abstract class NightLineVpnService : VpnService() {
         if (::engineManager.isInitialized) runCatching { engineManager.stopSessionNow() }
         serviceScope.cancel()
         _runningProfile.value = null
+        _runningPreset.value=null
         _runningPort.value = null
         _downlinkHistory.value = List(HISTORY_SIZE) { 0L }
         _uplinkHistory.value = List(HISTORY_SIZE) { 0L }

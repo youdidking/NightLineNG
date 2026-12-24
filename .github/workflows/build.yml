@@ -874,12 +874,14 @@ jobs:
           find app/build -name 'AndroidManifest.xml' -path '*merged*' -print -exec cat {} \; | head -n 200 || true
 
       - name: Package APKs & SHA256SUMS
+        id: package
         run: |
           set -euo pipefail
           TAG="${{ steps.app_ver.outputs.release_tag }}"
           MODE="${{ steps.signing.outputs.mode }}"
           mkdir -p dist
           cp app/src/main/assets/cores.json dist/cores.json
+          echo "manifest=$(base64 -w0 dist/cores.json)" >> "$GITHUB_OUTPUT"
           # AGP split output is app-<abi>-<mode>.apk in this directory;
           # require exactly one per ABI instead of copying an ambiguous glob.
           for abi in arm64-v8a armeabi-v7a; do
@@ -955,22 +957,20 @@ jobs:
           body: |
             <div dir="rtl">
 
-            ## 🌙 نایت‌لاین ۱٫۲٫۰
+            ## 🌙 نایت‌لاین ۱٫۲٫۱
 
-            - بهبود انیمیشن اتصال و جابه‌جایی بین صفحه‌ها
-            - اتصال آسان و بررسی مسیرهای WARP و MASQUE
-            - ساده‌سازی تنظیمات Tor
-            - بهبود تست تأخیر و اشتراک‌گذاری نودها
-            - به‌روزرسانی هسته‌ها و کاهش حجم دانلود
+            - ویرایش نود، انتخاب هسته و اشتراک‌گذاری با QR
+            - نمایش مبدأ و خروجی اتصال روی نقشه
+            - بهبود اتصال Firefox VPN، مسیریابی ایران و مدیریت تنظیمات
 
             **نصب** · برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را انتخاب کنید. برای به‌روزرسانی مستقیم باید امضای نسخهٔ قبلی و جدید یکسان باشد.
 
             </div>
 
             [راهنما و تصاویر](https://github.com/${{ github.repository }}#readme) · [گزارش مشکل](https://github.com/${{ github.repository }}/issues) · SHA256SUMS.txt · ${{ steps.signing.outputs.mode }}
+
+            <!-- nl-cores=${{ steps.package.outputs.manifest }} -->
           files: |
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-arm64-v8a.apk
             dist/NightLineNG-${{ steps.app_ver.outputs.release_tag }}-armeabi-v7a.apk
-            dist/*.png
-            dist/cores.json
             dist/SHA256SUMS.txt

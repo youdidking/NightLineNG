@@ -65,7 +65,10 @@ private fun compatible(local:Map<String,String>):Upgrade? {
     val tag=stable(homeRepo)
     if(compareVersion(tag,BuildConfig.VERSION_NAME)<=0) return null
     val root="https://github.com/$homeRepo/releases/download/$tag/"
-    val next=versions(readText(root+"cores.json"))
+    val info=JSONObject(readText("https://api.github.com/repos/$homeRepo/releases/tags/$tag"))
+    val encoded=Regex("<!-- nl-cores=([A-Za-z0-9+/=]+) -->").find(info.optString("body"))?.groupValues?.get(1)
+    val next=if(encoded==null) versions(readText(root+"cores.json")) else
+        versions(String(android.util.Base64.decode(encoded,android.util.Base64.DEFAULT),Charsets.UTF_8))
     if(next.any { (id,v)->compareVersion(v,local.getValue(id))<0 } || next==local) return null
     val abi=if(android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
     val name="NightLineNG-$tag-$abi.apk"

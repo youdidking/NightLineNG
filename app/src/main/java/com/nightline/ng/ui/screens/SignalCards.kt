@@ -49,7 +49,7 @@ internal fun SignalNote(text:String,clear:()->Unit) {
 private data class Atlas(val dots:List<Offset>,val pins:Map<String,Offset>)
 
 @Composable
-internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false) {
+internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false,source:String?=null) {
     val ctx=LocalContext.current.applicationContext
     val atlas by produceState<Atlas?>(null,ctx) {
         value=withContext(Dispatchers.IO) {
@@ -67,11 +67,12 @@ internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false) {
         }
     }
     val data=atlas ?: return
+    val start=data.pins[source.orEmpty()]
     val mark=data.pins[country.orEmpty()]
     val colors=MaterialTheme.colorScheme
     val sweep=remember { Animatable(0f) }
     val wave=remember { Animatable(1f) }
-    LaunchedEffect(mark,reduced,searching) {
+    LaunchedEffect(mark,start,reduced,searching) {
         sweep.snapTo(if(reduced || !searching && mark==null) 1f else 0f)
         wave.snapTo(1f)
         if(!reduced && searching) {
@@ -111,17 +112,26 @@ internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false) {
                     x-size.width*.18f,x+size.width*.18f))
                 drawLine(colors.primary.copy(.6f),Offset(x,0f),Offset(x,size.height),1.dp.toPx())
             }
+            val from=start?.let { origin+it*unit }
+            if(from!=null) {
+                val radius=if(start==mark) 12.dp.toPx() else 5.dp.toPx()
+                drawCircle(colors.surface,radius+1.dp.toPx(),from)
+                drawCircle(colors.secondary,radius,from)
+                drawCircle(colors.surface,radius*.72f,from)
+            }
             if(mark!=null && !searching) {
                 val dest=origin+mark*unit
-                val from=Offset(if(dest.x>center.x) 0f else size.width,size.height*.68f)
-                val ctrl=Offset((from.x+dest.x)*.5f,unit*2)
-                val path=Path().apply { moveTo(from.x,from.y);quadraticBezierTo(ctrl.x,ctrl.y,dest.x,dest.y) }
-                val meter=PathMeasure().apply { setPath(path,false) }
-                val trail=Path()
-                meter.getSegment(0f,meter.length*t,trail,true)
-                drawPath(trail,Brush.linearGradient(listOf(colors.secondary.copy(.14f),colors.primary),from,dest),
-                    style=Stroke(1.7.dp.toPx(),cap=StrokeCap.Round))
-                val tip=if(t>=1f) dest else meter.getPosition(meter.length*t)
+                var tip=dest
+                if(from!=null && from!=dest) {
+                    val ctrl=Offset((from.x+dest.x)*.5f,unit*2)
+                    val path=Path().apply { moveTo(from.x,from.y);quadraticBezierTo(ctrl.x,ctrl.y,dest.x,dest.y) }
+                    val meter=PathMeasure().apply { setPath(path,false) }
+                    val trail=Path()
+                    meter.getSegment(0f,meter.length*t,trail,true)
+                    drawPath(trail,Brush.linearGradient(listOf(colors.secondary.copy(.14f),colors.primary),from,dest),
+                        style=Stroke(1.7.dp.toPx(),cap=StrokeCap.Round))
+                    if(t<1f) tip=meter.getPosition(meter.length*t)
+                }
                 if(tip.isSpecified) {
                     val r=minOf(15.dp.toPx(),unit*5.7f)
                     drawCircle(colors.primary.copy(.36f*(1-wave.value)),r*(.4f+.6f*wave.value),tip)

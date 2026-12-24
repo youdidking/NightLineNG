@@ -19,6 +19,22 @@ import kotlin.concurrent.thread
 
 /** Private, authenticated loopback API of the bundled Arman VPN core. No personal data in logs. */
 object FirefoxCore {
+    internal class Failure(detail:String):IllegalStateException("Firefox VPN · $detail")
+    private fun reason(code:String)=when(code) {
+        "no_network" -> "Network unavailable"
+        "unreachable" -> "Mozilla server unreachable"
+        "inside_vpn" -> "Check for another active VPN"
+        "upstream_proxy" -> "Entry proxy unavailable"
+        "warp" -> "Relay unavailable"
+        "location_refused","region" -> "Location unavailable. Try Recommended"
+        "sign_in","no_account" -> "Sign in again in Firefox VPN settings"
+        "not_entitled" -> "Account lacks VPN access"
+        "quota" -> "Account quota exhausted"
+        "refused" -> "Server refused connection"
+        "server" -> "Mozilla service error"
+        "test_site" -> "Connection check unreachable"
+        else -> "Could not verify the Mozilla tunnel"
+    }
     private val gate=Mutex()
     private val http=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
         .followSslRedirects(false).retryOnConnectionFailure(false).callTimeout(12,TimeUnit.SECONDS).build()
@@ -33,20 +49,32 @@ object FirefoxCore {
         val req=Request.Builder().url("http://127.0.0.1:$panel/api/$path").header("X-Local-Token",token)
             .method(method,body?.toString()?.toRequestBody("application/json".toMediaType())).build()
         return http.newCall(req).execute().use {
-            check(it.isSuccessful)
+            if(!it.isSuccessful) throw Failure("Local API · ${path.substringBefore('/')} · HTTP ${it.code}")
             val json=it.body?.string().orEmpty()
             if(json.isBlank()) JSONObject() else if(json.trimStart().startsWith("[")) JSONObject().put("locations",org.json.JSONArray(json)) else JSONObject(json)
         }
     }
-    private suspend fun ensure(context:Context) {
+    private fun network(cfg:JSONObject,hop:Int?) {
+        val net=cfg.optJSONObject("network") ?: JSONObject()
+        net.put("upstream_proxy_enabled",hop!=null).put("upstream_proxy_type","socks5")
+            .put("upstream_proxy",hop?.let { "127.0.0.1:$it" }.orEmpty())
+            .put("warp_enabled",hop==null).put("warp_only",false).put("warp_always",false)
+        cfg.put("network",net)
+        // The app owns direct/blocked destinations, not the nested proxy.
+        val routing=cfg.optJSONObject("routing") ?: JSONObject()
+        routing.put("region","").put("direct",org.json.JSONArray()).put("warp_services",org.json.JSONArray())
+        cfg.put("routing",routing)
+    }
+    private suspend fun ensure(context:Context,hop:Int?=null) {
         if(alive() && token.isNotBlank()) return
         shutdown()
         val dir=File(context.noBackupFilesDir,"firefox").apply { mkdirs() }
         val config=File(dir,"config.json")
         val cfg=if(config.isFile) JSONObject(config.readText()) else JSONObject()
+        network(cfg,hop)
         panel=freePort()
-        val local=freePort()
-        check(local!=panel)
+        var local=freePort()
+        while(local==panel) local=freePort()
         val secret=java.util.UUID.randomUUID().toString()
         val hash=org.mindrot.jbcrypt.BCrypt.hashpw(secret,org.mindrot.jbcrypt.BCrypt.gensalt(10))
         cfg.put("dashboard",JSONObject().put("enabled",true).put("listen","127.0.0.1:$panel")
@@ -75,12 +103,12 @@ object FirefoxCore {
                 }
                 delay(150)
             }
-            error("Local API unavailable")
+            throw Failure("Local service unavailable")
         } catch(t:Throwable) { shutdown();throw t }
     }
     data class Account(val id:String,val email:String,val active:Boolean,val ready:Boolean,val remaining:Long)
     private fun accounts():List<Account> {
-        val rows=call("accounts").getJSONArray("accounts")
+        val rows=call("accounts").optJSONArray("accounts") ?: return emptyList()
         return List(rows.length()) { index ->
             val row=rows.getJSONObject(index)
             Account(row.getString("id"),row.optString("email",row.optString("name")),row.optBoolean("active"),
@@ -124,11 +152,11 @@ object FirefoxCore {
     }
     suspend fun releasePage()=withContext(Dispatchers.IO) { gate.withLock { if(!serving) shutdown() } }
     internal suspend fun connect(context:Context,route:ExtraRoute,port:Int,hop:Int?)=gate.withLock {
-        ensure(context)
+        ensure(context,hop)
         require(port!=panel)
         val rows=accounts()
         val account=rows.firstOrNull { it.active && it.ready } ?: rows.firstOrNull { it.ready }
-            ?: error("Sign in to Firefox VPN first")
+            ?: throw Failure("Open Firefox VPN settings to sign in or renew your account")
         if(!account.active) call("accounts/"+key(account.id)+"/activate",JSONObject())
         currentCoroutineContext().ensureActive()
         val methods=when {
@@ -136,38 +164,53 @@ object FirefoxCore {
             hop!=null -> listOf("h2","h1")
             else -> listOf("h2","h3","h1")
         }
+        if(hop!=null && route.mode=="h3") throw Failure("HTTP/3 requires a direct route. Select HTTP/2 or Auto")
+        var last="timeout"
         for(transport in methods) {
             currentCoroutineContext().ensureActive()
-            val ok=try { attempt(route,port,hop,transport,if(methods.size>1) 16000L else 45000L) }
-            catch(c:CancellationException) { throw c } catch(e:Exception) { false }
-            if(ok) return@withLock
+            last=attempt(route,port,hop,transport)
+            if(last=="ok") {
+                serving=true
+                return@withLock
+            }
+            if(last in setOf("sign_in","no_account","not_entitled","quota","region","location_refused","upstream_proxy","no_network")) break
         }
-        error("Firefox VPN unavailable")
+        throw Failure(if(last=="timeout") "Timed out waiting for Mozilla" else reason(last))
     }
-    private suspend fun attempt(route:ExtraRoute,port:Int,hop:Int?,transport:String,budget:Long):Boolean {
+    private suspend fun attempt(route:ExtraRoute,port:Int,hop:Int?,transport:String):String {
         call("power",JSONObject().put("on",false))
         val cfg=call("settings").getJSONObject("config")
         cfg.getJSONObject("proxy").put("listen","127.0.0.1:$port").put("transport",transport)
-            .put("ip_version",route.param).put("server","")
-        val network=cfg.getJSONObject("network")
-        network.put("upstream_proxy_enabled",hop!=null).put("upstream_proxy",hop?.let { "127.0.0.1:$it" }.orEmpty())
+            .put("ip_version",route.param).put("server","").put("username","").put("password","")
+            .put("country",if(route.choice=="auto") "" else route.choice)
+        network(cfg,hop)
         call("settings",JSONObject().put("config",cfg),"PUT")
-        call("location",JSONObject().put("country",if(route.choice=="auto") "" else route.choice))
         call("power",JSONObject().put("on",true))
-        val until=SystemClock.elapsedRealtime()+budget
+        val until=SystemClock.elapsedRealtime()+if(route.mode=="auto") 60000L else 90000L
+        var last="timeout"
         while(alive() && SystemClock.elapsedRealtime()<until) {
+            currentCoroutineContext().ensureActive()
             val status=call("status")
-            val failure=status.opt("connect_failure")
-            if(failure!=null && failure!=JSONObject.NULL && failure.toString().isNotBlank()) return false
-            if(status.optJSONObject("proxy")?.optString("listen")=="127.0.0.1:$port" &&
-                localSocksReady(port) && (TunnelProbe.socks204Delay(port,"https://www.gstatic.com/generate_204",4500)>0 ||
-                TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",4500)>0)) {
-                serving=true
-                return true
+            val failure=status.optString("connect_failure")
+            if(failure.isNotBlank()) return failure
+            val proxy=status.optJSONObject("proxy")
+            if(proxy!=null && proxy.optString("listen")=="127.0.0.1:$port" && localSocksReady(port)) {
+                val wake=proxy.optString("wake_error_code")
+                if(wake.isNotEmpty()) last=wake
+                // The core tests Mozilla itself. A listener alone can be asleep.
+                val test=try { call("test",JSONObject()) } catch(_:java.io.IOException) { null } catch(_:Failure) { null }
+                if(test?.optBoolean("ok")==true) return "ok"
+                val code=test?.optString("error_code").orEmpty()
+                if(code.isNotBlank()) last=code
+                if(last in setOf("sign_in","no_account","not_entitled","quota","location_refused","region")) return last
+                if(code=="test_site" && wake.isEmpty() &&
+                    TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",6000)>0) return "ok"
+                delay(1500)
             }
-            delay(600)
+            delay(450)
         }
-        return false
+        if(!alive()) throw Failure("Local service stopped")
+        return last
     }
     @Synchronized internal fun shutdown() {
         val p=process

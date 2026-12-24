@@ -694,8 +694,11 @@ private fun RoutingSettings(store: NightLineStore, settings: AppSettings) {
             }
         )
         Spacer(modifier = Modifier.height(NL.space8))
-        Text(L(isFa,"قواعد ایران در حالت VPN و پروکسی روی مسیرهای SOCKS اعمال می‌شوند. حالت مستقیم، ترافیک ایران را بیرون تونل می‌فرستد. AmneziaWG از AllowedIPs و فایل JSON سفارشی از قواعد خودش استفاده می‌کند.",
-            "Iran rules cover SOCKS routes in VPN and proxy mode. Direct sends Iranian traffic outside the tunnel. AmneziaWG uses AllowedIPs and custom JSON uses its own rules."),style=MaterialTheme.typography.bodySmall)
+        androidx.compose.material3.Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.secondaryContainer) {
+            Text(L(isFa,"تغییر مسیر پس از اتصال مجدد اعمال می‌شود. در حالت مستقیم، ترافیک ایران از تونل خارج می‌شود. قواعد ایران در JSON سفارشی هم قبل از مسیرهای عادی اعمال می‌شوند. AmneziaWG از AllowedIPs پیروی می‌کند.",
+                "Reconnect to apply changes. Direct bypasses the tunnel for Iranian traffic. Iran rules precede ordinary custom JSON routes. AmneziaWG uses AllowedIPs."),
+                modifier=Modifier.padding(12.dp),style=MaterialTheme.typography.bodySmall)
+        }
         Text("Domain strategy · Xray", style = MaterialTheme.typography.bodyLarge)
         ChoiceChips(
             options = listOf("AsIs", "IPIfNonMatch", "IPOnDemand").map { it to it },
