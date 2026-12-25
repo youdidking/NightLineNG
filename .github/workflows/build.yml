@@ -915,17 +915,20 @@ jobs:
         run: rm -f "$RUNNER_TEMP/nightline-release.jks"
 
       - name: Render the README gallery from the current UI
+        id: gallery
+        continue-on-error: true
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gallery"
           gradle -PuiSmoke :app:testDebugUnitTest --tests 'com.nightline.ng.HomeUiTest.render*' --stacktrace
           for shot in home coast emerald frontier paper vintage sample-connected; do
             test -s "app/build/screenshots/$shot.png"
-            cp "app/build/screenshots/$shot.png" "dist/$shot.png"
+            cp "app/build/screenshots/$shot.png" "$RUNNER_TEMP/gallery/$shot.png"
           done
 
       - name: Refresh README screenshots on the gallery branch
-        if: github.event_name == 'push'
+        if: steps.gallery.outcome == 'success'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -939,11 +942,20 @@ jobs:
             git read-tree --empty
           fi
           for shot in home coast emerald frontier paper vintage sample-connected; do
-            blob=$(git hash-object -w "dist/$shot.png")
+            blob=$(git hash-object -w "$RUNNER_TEMP/gallery/$shot.png")
             git update-index --add --cacheinfo "100644,$blob,$shot.png"
           done
           commit=$(git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit-tree "$(git write-tree)" "${parent[@]}" -m "Screenshots for $GITHUB_SHA")
           git push origin "$commit:refs/heads/nightline-gallery"
+
+      - name: Keep gallery independent of release assets
+        if: steps.gallery.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: NightLineNG-gallery
+          path: ${{ runner.temp }}/gallery/*.png
+          retention-days: 7
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4

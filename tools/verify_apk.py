@@ -1,5 +1,6 @@
 """Fail if an APK is missing a core, notice, data, or has a wrong ELF target."""
-import os
+import re
+from hashlib import sha256
 import struct
 import sys
 from pathlib import Path
@@ -22,6 +23,22 @@ assets = [
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+def verify_flags(z):
+    # Resource shrinking may rename APK entries. Compare their contents instead.
+    source = Path(__file__).resolve().parents[1] / 'app/src/main'
+    mapping = source / 'java/com/nightline/ng/ui/screens/FlagImages.kt'
+    names = set(re.findall(r'R\.drawable\.(nl_flag_[a-z]+)\b', mapping.read_text(encoding='utf-8')))
+    require(names, 'No country flags referenced in FlagImages.kt')
+    packaged = {sha256(z.read(info)).digest() for info in z.infolist()
+                if info.filename.startswith('res/') and info.filename.endswith('.webp')}
+    missing = []
+    for name in sorted(names):
+        path = source / 'res/drawable-nodpi' / (name + '.webp')
+        if not path.is_file() or sha256(path.read_bytes()).digest() not in packaged:
+            missing.append(name)
+    require(not missing, 'Missing or changed flag images: ' + ', '.join(missing))
+    print(f'Verified {len(names)} country flag references')
 
 def verify(path):
     apk = Path(path)
@@ -54,7 +71,7 @@ def verify(path):
             require(z.getinfo(name).file_size > 0, name)
         # R8 may shorten resource paths. Check by extension instead of base name.
         require(sum(n.endswith('.ttf') for n in names) >= 8, 'Missing fonts')
-        require(sum(n.endswith('.webp') for n in names) == 257, 'Missing flags')
+        verify_flags(z)
         print(f'{apk.name} / {abi} / {len(libs)} ELF files / {apk.stat().st_size} bytes / verified')
 
 if __name__ == '__main__':

@@ -137,7 +137,7 @@ class HomeUiTest {
 
     private fun render(name: String, style: AppThemeStyle = AppThemeStyle.CALM_DEFAULT) {
         val store = NightLineStore.get(RuntimeEnvironment.getApplication())
-        store.updateSettings { it.copy(themeName = style.name) }
+        store.updateSettings { it.copy(themeName = style.name, autoSourceLookup = false) }
         assertTrue(store.settings.value.themeName == style.name)
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val root = controller.get().window.decorView

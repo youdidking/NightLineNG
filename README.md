@@ -1,89 +1,95 @@
 <div align="center">
   <img src="images/nightline.png" alt="NightLineNG" width="100%">
   <h1>NightLineNG</h1>
-  <p><strong>Android 7+ · ARM64 &amp; ARMv7 · فارسی و English</strong></p>
-  <a href="https://github.com/youdidking/NightLineNG/releases">دانلود نسخه‌ها</a> ·
-  <a href="https://github.com/youdidking/NightLineNG/issues">گزارش مشکل</a> ·
-  <a href="LICENSE">GPL-3.0+</a>
+  <p dir="rtl"><strong>مدیریت VPN و پروکسی در اندروید</strong><br>مسیرهای اتصال را مقایسه کنید، نودها را ویرایش کنید و ترافیک هر برنامه را جداگانه مدیریت کنید.</p>
+  <a href="https://github.com/youdidking/NightLineNG/releases/latest"><img alt="آخرین انتشار" src="https://img.shields.io/github/v/release/youdidking/NightLineNG?style=for-the-badge&amp;label=Release&amp;color=8156E8"></a>
+  <img alt="Android 7+" src="https://img.shields.io/badge/Android-7%2B-148B7D?style=for-the-badge&amp;logo=android&amp;logoColor=white">
+  <a href="https://github.com/youdidking/NightLineNG/releases"><img alt="تعداد دانلودها" src="https://img.shields.io/github/downloads/youdidking/NightLineNG/total?label=Downloads&amp;style=for-the-badge&amp;color=2367BD"></a>
+  <p><a href="https://github.com/youdidking/NightLineNG/releases/latest"><b>دانلود برنامه</b></a>　·　<a href="#gallery">تصاویر</a>　·　<a href="#start">راهنمای نصب</a>　·　<a href="https://github.com/youdidking/NightLineNG/issues">گزارش مشکل</a></p>
 </div>
 
 <div dir="rtl">
 
-## نایت‌لاین ۱٫۲٫۲
+## 🌙 تازه‌های ۱٫۲٫۲
 
-[![Build](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml/badge.svg)](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml)
-[![Android](https://img.shields.io/badge/Android-7%2B-13A38A)](https://github.com/youdidking/NightLineNG/releases)
-[![Release](https://img.shields.io/badge/Release-1.2.2-814CD9)](https://github.com/youdidking/NightLineNG/releases/tag/v1.2.2)
+| ⚡ تنظیم آسان | 🎛️ ویرایش نود | 🛡️ حریم خصوصی |
+|:---:|:---:|:---:|
+| سرعت پاسخ و نوسان مسیرهای ذخیره‌شده را روی شبکهٔ خود مقایسه کنید. | از منوی نود، آدرس، پورت، نوع انتقال و تنظیمات امنیتی را تغییر دهید. | IP مبدأ را تا زمان لمس پنهان نگه دارید و درخواست‌های تبلیغاتی شناخته‌شده را مسدود کنید. |
 
-نایت‌لاین یک کلاینت متن‌باز برای مدیریت VPN و پروکسی در اندروید است. اشتراک‌ها و سرورهایتان را یک‌جا نگه دارید، مسیرها را روی شبکهٔ خودتان مقایسه کنید و مشخص کنید کدام برنامه‌ها از تونل عبور کنند.
+<a id="gallery"></a>
 
-### تازه‌های این نسخه
+## 🎨 نمای برنامه
 
-**تنظیم آسان** با سه درخواست از هر مسیر، زمان پاسخ و نوسان آن را مقایسه می‌کند. نتیجه را می‌توانید برای اتصال بعدی انتخاب کنید.
-
-**سایفون** در حالت خودکار یا CDN، از تنظیمات پیشرفته گروه، IP یا بازه و SNI را انتخاب کنید. گزینهٔ خودکار به فهرست داخلی هسته دسترسی دارد.
-
-**ویرایش نود** از منوی سه‌نقطه در دسترس است. برای لینک‌های سازگار، جزئیات سرور، پورت، شناسه و پارامترها را جداگانه تغییر دهید.
-
-**حریم خصوصی** آدرس مبدأ به‌صورت پوشیده نمایش داده می‌شود. استعلام مستقیم را می‌توانید در کارت نقشه خاموش کنید. محافظ تبلیغات روی دامنه‌های شناخته‌شده در ترافیک عبوری عمل می‌کند.
-
-### از انتخاب نود تا اتصال
-
-| ⚡ اتصال آسان | 📡 تست مسیر | 🗺️ وضعیت زنده |
-| --- | --- | --- |
-| در WARP یا MASQUE، مقصدهای پیشنهادی را مقایسه کنید و با سریع‌ترین مسیر تأییدشده وصل شوید. | برای سنجش مسیر انتخابی روی «پینگ» در خانه بزنید. در صفحهٔ نودها چند مسیر را با هم مقایسه کنید. | زمان اتصال، نمودار ترافیک و کشور خروجی را ببینید. استعلام آنلاین IP اختیاری است. |
-
-### شش تم، یک خانه
+برای دیدن جزئیات، تصویر را باز کنید. نمای اتصال با داده‌های نمونه از رابط خود برنامه گرفته می‌شود.
 
 </div>
 
 <table align="center">
-<tr><td align="center" width="33%"><img src="images/home.webp" width="100%" alt="شفق"><br><b>شفق</b></td><td align="center" width="33%"><img src="images/coast.webp" width="100%" alt="ساحل نئونی"><br><b>ساحل نئونی</b></td><td align="center" width="33%"><img src="images/frontier.webp" width="100%" alt="غروب غرب"><br><b>غروب غرب</b></td></tr>
-<tr><td align="center" width="33%"><img src="images/paper.webp" width="100%" alt="کاغذی"><br><b>کاغذی</b></td><td align="center" width="33%"><img src="images/emerald.webp" width="100%" alt="زمرد"><br><b>زمرد</b></td><td align="center" width="33%"><img src="images/vintage.webp" width="100%" alt="وینتیج"><br><b>وینتیج</b></td></tr>
+<tr>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/coast.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/coast.png" width="100%" alt="ساحل نئونی"></a><br><b>ساحل نئونی</b></td>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/sample-connected.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/sample-connected.png" width="100%" alt="اتصال و ترافیک"></a><br><b>اتصال و ترافیک</b></td>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/home.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/home.png" width="100%" alt="خانهٔ نایت‌لاین"></a><br><b>خانهٔ نایت‌لاین</b></td>
+</tr>
+<tr>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/paper.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/paper.png" width="100%" alt="کاغذی"></a><br><b>کاغذی</b></td>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/emerald.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/emerald.png" width="100%" alt="زمرد"></a><br><b>زمرد</b></td>
+<td width="33%" align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/frontier.png"><img src="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/frontier.png" width="100%" alt="غروب غرب"></a><br><b>غروب غرب</b></td>
+</tr>
 </table>
+<p align="center"><a href="https://raw.githubusercontent.com/youdidking/NightLineNG/nightline-gallery/vintage.png">نمای تم وینتیج</a> · <a href="https://github.com/youdidking/NightLineNG/tree/nightline-gallery">گالری کامل</a></p>
 
 <div dir="rtl">
 
-### راهنمای شروع
+<a id="start"></a>
 
-۱. از [انتشارها](https://github.com/youdidking/NightLineNG/releases/latest) نسخهٔ **ARM64** را برای بیشتر گوشی‌های جدید یا **ARMv7** را برای دستگاه‌های ۳۲ بیتی دریافت کنید.
+## 🚀 نصب و اولین اتصال
 
-۲. در **نودها ← افزودن** یک لینک، فایل یا QR وارد کنید. برای استفاده از روش‌های داخلی، **تنظیمات ← روش‌های اتصال** را باز کنید.
+۱. از [آخرین انتشار](https://github.com/youdidking/NightLineNG/releases/latest) فایل مناسب دستگاهتان را بگیرید. **ARM64** برای بیشتر گوشی‌های جدید و **ARMv7** برای دستگاه‌های ۳۲ بیتی است.
 
-۳. نود دلخواه را انتخاب کنید و دکمهٔ روشن شدن در خانه را بزنید. برای استفاده از تونل سراسری، درخواست VPN اندروید را تأیید کنید.
+۲. در صفحهٔ **نودها** روی «افزودن» بزنید و لینک، فایل یا QR وارد کنید. روش‌های داخلی در **تنظیمات ← روش‌های اتصال** قرار دارند.
 
-### ابزارهای کاربردی
+۳. نود را انتخاب کنید و در خانه روی «پینگ» بزنید. برای اتصال سراسری، حالت VPN را انتخاب و درخواست اندروید را تأیید کنید.
 
-| بخش | کاربرد |
+> پیش از حذف برنامه از تنظیمات و نودها پشتیبان بگیرید. اندروید برای به‌روزرسانی مستقیم به امضای یکسان نیاز دارد.
+
+## 🧭 امکانات
+
+| بخش | کارهایی که می‌توانید انجام دهید |
 | --- | --- |
-| **Tor** | اتصال مستقیم با انتخاب کشور خروجی یا اتصال با پل‌های خودکار، عمومی و دستی |
-| **WARP و MASQUE** | ثبت حساب، اتصال آسان و بررسی فهرست شخصی IP و پورت |
-| **مدیریت نودها** | ویرایش نود، انتخاب Xray یا sing-box برای لینک‌های سازگار، سنجاق کردن و ترتیب دستی |
-| **مسیریابی** | تعیین مسیر ترافیک ایران، قوانین سفارشی و انتخاب برنامه‌های داخل تونل |
-| **به‌روزرسانی** | بررسی نسخهٔ پایدار Xray و sing-box و نصب بستهٔ سازگار از بخش وضعیت هسته‌ها |
-| **انتقال** | اسکن و ارسال QR، کپی لینک، Base64 برای چند نود سازگار و JSON برای پیکربندی سفارشی |
-| **اتصال** | Xray، sing-box، WireGuard، AmneziaWG، سایفون، Tor و پروکسی محلی |
-
-**نقشهٔ اتصال** · IP خروجی از مسیر اتصال بررسی می‌شود. برای آشکار کردن IP مبدأ در خانه «نمایش» را بزنید. موقعیت‌ها در سطح کشور نمایش داده می‌شوند.
-
-**حریم خصوصی** · استعلام مبدأ، IP واقعی را به سرویس مکان‌یابی می‌فرستد. لینک کانفیگ ممکن است رمز یا کلید خصوصی داشته باشد. آن را فقط به گیرندهٔ مورد اعتماد بدهید. Base64 اطلاعات را محرمانه نمی‌کند.
+| 🗺️ خانه | مشاهدهٔ کشور خروجی، زمان اتصال و نمودار زندهٔ ترافیک |
+| 🗂️ نودها | انتخاب Xray یا sing-box برای لینک‌های سازگار، سنجاق، مرتب‌سازی و تست گروهی |
+| 🔗 اشتراک‌ها | وارد کردن لینک و فایل، اسکن QR و اشتراک‌گذاری تنظیمات سازگار |
+| 🌐 روش‌های اتصال | تنظیم WARP، MASQUE، WireGuard، AmneziaWG، سایفون و Tor با پل یا اتصال مستقیم |
+| 🔀 مسیریابی | تعیین مسیر ترافیک ایران، قوانین سفارشی و انتخاب برنامه‌های داخل تونل |
+| 🔄 هسته‌ها | بررسی و به‌روزرسانی نسخهٔ پایدار Xray و sing-box |
 
 <details>
-<summary>تفاوت تست‌ها چیست؟</summary>
+<summary><b>پینگ و حریم خصوصی</b></summary>
 
-TCP زمان برقراری ارتباط با مقصد را می‌سنجد. HTTP 204 درخواست را از تونل می‌فرستد و زمان آماده‌سازی هسته را جدا می‌کند. در AmneziaWG، آزمون ICMP فقط پاسخ مقصد را می‌سنجد. پاسخ ندادن به ICMP به‌تنهایی نشانهٔ خرابی تونل نیست.
+آزمون TCP زمان برقراری ارتباط را می‌سنجد. آزمون HTTP 204 درخواست را از تونل می‌فرستد. پاسخ ندادن به ICMP به‌تنهایی نشانهٔ خرابی تونل نیست.
+
+استعلام مستقیم IP مبدأ، نشانی عمومی شما را به سرویس مکان‌یابی می‌فرستد. این گزینه را می‌توانید در کارت نقشه خاموش کنید. لینک و QR نود ممکن است حاوی رمز یا کلید خصوصی باشند.
 
 </details>
 
 <details>
-<summary>ساخت از سورس</summary>
+<summary><b>ساخت از سورس</b></summary>
 
-در [GitHub Actions](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml) گردش‌کار ساخت را باز کنید. برای پیش‌نمایش، حالت preview و برای ساخت هسته‌ها از سورس، native-rebuild را انتخاب کنید. به‌روزرسانی روی نصب قبلی به همان کلید امضا نیاز دارد.
+در [GitHub Actions](https://github.com/youdidking/NightLineNG/actions/workflows/build.yml) برای پیش‌نمایش، <code>preview</code> و برای ساخت هسته‌ها از سورس، <code>native-rebuild</code> را انتخاب کنید. ارسال تغییرات به <code>main</code> برای نسخه‌ای با تگ جدید، پس از ساخت موفق دو APK و فایل SHA256 منتشر می‌کند. بدون کلید ثابت، امضای هر اجرا متفاوت است.
 
-با ارسال تغییرات به main، نسخهٔ جدید پس از ساخت موفق با دو APK امضاشده و فایل SHA256 منتشر می‌شود. اگر کلید ثابت مخزن تنظیم نشده باشد، هر اجرا کلید یک‌بارمصرف می‌سازد و برای نصب نسخهٔ بعدی باید از تنظیمات پشتیبان بگیرید و نسخهٔ قبلی را حذف کنید.
+</details>
+
+<details>
+<summary><b>منابع و مجوزها</b></summary>
+
+[مجوز نایت‌لاین](LICENSE) · [فهرست کامل منابع و مجوزها](THIRD_PARTY_NOTICES.md) · [اطلاعیهٔ حقوقی](NOTICE) · <a href="https://github.com/DrAlanK/Alan-RIP-Dpi-Android">DrAlanK (Alan-RIP-Dpi)</a>
 
 </details>
 
 </div>
 
-<p align="center"><sub><a href="THIRD_PARTY_NOTICES.md">منابع و مجوزها</a> · <a href="https://github.com/DrAlanK/Alan-RIP-Dpi-Android">DrAlanK (Alan-RIP-Dpi)</a></sub></p>
+---
+
+<p align="center">
+  <a href="https://github.com/youdidking/NightLineNG/stargazers"><img src="https://img.shields.io/github/stars/youdidking/NightLineNG?style=for-the-badge&amp;logo=github&amp;label=Stars&amp;labelColor=211D37&amp;color=F9C95C" alt="تعداد ستاره‌های NightLineNG"></a>
+</p>
