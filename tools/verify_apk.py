@@ -1,5 +1,8 @@
 """Fail if an APK is missing a core, notice, data, or has a wrong ELF target."""
+import os
 import re
+import ssl
+import subprocess
 from hashlib import sha256
 import struct
 import sys
@@ -31,7 +34,7 @@ def verify_flags(z):
     names = set(re.findall(r'R\.drawable\.(nl_flag_[a-z]+)\b', mapping.read_text(encoding='utf-8')))
     require(names, 'No country flags referenced in FlagImages.kt')
     packaged = {sha256(z.read(info)).digest() for info in z.infolist()
-                if info.filename.startswith('res/') and info.filename.endswith('.webp')}
+                if info.filename.endswith('.webp') and not info.filename.startswith('assets/')}
     missing = []
     for name in sorted(names):
         path = source / 'res/drawable-nodpi' / (name + '.webp')
@@ -51,7 +54,8 @@ def verify(path):
         require(len(abis) == 1, f'Not a split: {abis}')
         abi = abis.pop()
         require(abi in abi_targets and abi in apk.name, f'Incorrect target: {abi}')
-        require(libraries <= {Path(f).name for f in libs}, 'Missing core')
+        missing = libraries - {Path(f).name for f in libs}
+        require(not missing, f'{abi} missing libraries: {sorted(missing)}')
         for name in libs:
             with z.open(name) as f:
                 data = f.read(8192)
@@ -74,8 +78,36 @@ def verify(path):
         verify_flags(z)
         print(f'{apk.name} / {abi} / {len(libs)} ELF files / {apk.stat().st_size} bytes / verified')
 
+def verify_signatures(files):
+    # Use the same stable Android build-tools selection as compact_apk.py.
+    root = Path(os.environ['ANDROID_HOME']) / 'build-tools'
+    tools = [p for p in root.glob('*/apksigner') if re.fullmatch(r'\d+\.\d+\.\d+', p.parent.name)]
+    require(tools, 'No stable Android apksigner found')
+    signer = max(tools, key=lambda p: tuple(map(int, p.parent.name.split('.'))))
+    print(f'Verifying both APKs with {signer}', flush=True)
+    fingerprints = {}
+    for apk in files:
+        # apksigner versions vary in their human-readable signer labels.
+        result = subprocess.run([signer, 'verify', '--print-certs-pem', apk],
+                                stdout=subprocess.PIPE, text=True, check=True)
+        certs = re.findall(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----',
+                           result.stdout, re.S)
+        digests = {sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest() for cert in certs}
+        require(len(digests) == 1, f'{apk}: expected one signing certificate, got {len(digests)}')
+        fingerprints[apk] = digests.pop()
+        print(f'{apk}: verified certificate SHA-256 {fingerprints[apk]}')
+    require(len(fingerprints) == 2 and len(set(fingerprints.values())) == 1,
+            'Expected two different APK files with identical signing certificates')
+
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        raise SystemExit('Pass one or more APK paths')
-    for filename in sys.argv[1:]:
-        verify(filename)
+    try:
+        if sys.argv[1:2] == ['--signatures']:
+            verify_signatures(sys.argv[2:])
+        else:
+            require(len(sys.argv) > 1, 'Pass one or more APK paths')
+            for filename in sys.argv[1:]:
+                verify(filename)
+    except Exception as exc:
+        message = str(exc).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::error title=APK validation::{Path(sys.argv[-1]).name} - {type(exc).__name__}: {message}', flush=True)
+        raise

@@ -866,28 +866,14 @@ jobs:
           fi
           python3 tools/compact_apk.py app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk
 
-      - name: Verify cores and panel inside each split APK
-        run: |
-          set -euo pipefail
-          for apk in app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk; do
-            echo "=== $apk ==="
-            unzip -l "$apk" | grep -E 'lib/|assets/nightline/|AndroidManifest' || true
-            python3 tools/verify_apk.py "$apk"
-          done
-          if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
-            APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
-            previous=""
-            for apk in app/build/outputs/apk/release/*.apk; do
-              "$APKSIGNER" verify --verbose "$apk" > /dev/null \
-                || { echo "::error::$apk is not a validly signed release APK"; exit 1; }
-              fingerprint=$("$APKSIGNER" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
-              [[ "$fingerprint" =~ ^[a-fA-F0-9]{64}$ ]]
-              [[ -z "$previous" || "$previous" == "$fingerprint" ]]
-              previous="$fingerprint"
-            done
-          fi
-          # Merged manifest evidence for the QR library.
-          find app/build -name 'AndroidManifest.xml' -path '*merged*' -print -exec cat {} \; | head -n 200 || true
+      - name: Check ARM64 libraries, assets and country flags
+        run: python3 tools/verify_apk.py "app/build/outputs/apk/${{ steps.signing.outputs.mode }}/app-arm64-v8a-${{ steps.signing.outputs.mode }}.apk"
+
+      - name: Check ARMv7 libraries, assets and country flags
+        run: python3 tools/verify_apk.py "app/build/outputs/apk/${{ steps.signing.outputs.mode }}/app-armeabi-v7a-${{ steps.signing.outputs.mode }}.apk"
+
+      - name: Verify APK signatures and compare signing certificates
+        run: python3 tools/verify_apk.py --signatures app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk
 
       - name: Package APKs & SHA256SUMS
         id: package
