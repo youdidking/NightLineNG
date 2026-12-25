@@ -47,6 +47,12 @@ internal fun SystemSettings(store: NightLineStore, settings: AppSettings) {
             onCheckedChange = { value -> store.updateSettings { it.copy(startOnBoot = value) } }
         )
         Spacer(modifier = Modifier.height(NL.space8))
+    }
+    NLCard(title=L(isFa,"کلید قطع اضطراری","Kill switch")) {
+        Text(if(lockdown==true) L(isFa,"فعال · پایش تونل و بازیابی خودکار","Active · monitoring and automatic recovery")
+            else L(isFa,"در تنظیمات VPN اندروید، چرخ‌دندهٔ نایت‌لاین را بزنید. VPN همیشه روشن و مسدودسازی اتصال بدون VPN را فعال کنید. تا زمان اتصال، اینترنت قطع می‌ماند.",
+                "Open the NightLineNG gear in Android VPN settings. Enable Always-on VPN and Block connections without VPN. Internet access will stop until connected."),
+            color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodyMedium)
         if (alwaysOn != null) {
             Text(
                 "Always-on · " + if (alwaysOn == true) {
@@ -72,7 +78,7 @@ internal fun SystemSettings(store: NightLineStore, settings: AppSettings) {
                 }
             },
             modifier = Modifier.heightIn(min = NL.touch)
-        ) { Text("Always-on") }
+        ) { Text(L(isFa,"تنظیمات محافظت اندروید","Android VPN protection")) }
         notice?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }

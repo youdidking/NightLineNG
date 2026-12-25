@@ -41,7 +41,7 @@ internal fun FirefoxHeader(fa:Boolean,region:String,mode:String,user:FirefoxCore
                 val path=when {
                     via!=null -> "$via · ${mode.uppercase()}"
                     mode=="relay" -> "WARP → HTTP/2"
-                    else -> L(fa,"مسیر خودکار","Automatic route")+" · "+mode.uppercase()
+                    else -> L(fa,"مستقیم","Direct")+" · "+mode.uppercase()
                 }
                 Text(path,style=MaterialTheme.typography.labelLarge)
                 Text(when {

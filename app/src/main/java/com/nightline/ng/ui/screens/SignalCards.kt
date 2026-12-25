@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,37 @@ internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false,sou
     val data=atlas ?: return
     val start=data.pins[source.orEmpty()]
     val mark=data.pins[country.orEmpty()]
+    val borders by produceState<Map<String,List<Path>>>(emptyMap(),source,country) {
+        value=withContext(Dispatchers.IO) {
+            ctx.assets.open("regions.txt").bufferedReader().useLines { lines ->
+                lines.filter { it.take(2)==source || it.take(2)==country }.groupBy({it.take(2)},{ row ->
+                    Path().apply {
+                        row.substring(3).split(' ').forEachIndexed { index, pair ->
+                            val x=pair.substringBefore(',').toFloat()
+                            val y=pair.substringAfter(',').toFloat()
+                            if(index==0) moveTo(x,y) else lineTo(x,y)
+                        }
+                        close()
+                    }
+                })
+            }
+        }
+    }
+    val focus=if(start!=null && mark!=null && !searching) (start+mark)*.5f else Offset(60f,24f)
+    val zoom=if(start!=null && mark!=null && !searching)
+        minOf(3.2f,105f/(kotlin.math.abs(start.x-mark.x)+1f),39f/(kotlin.math.abs(start.y-mark.y)+1f)).coerceAtLeast(1f)
+        else 1f
+    val camera=remember { Animatable(0f) }
+    LaunchedEffect(start,mark,reduced,searching) {
+        camera.snapTo(if(reduced || zoom==1f) 1f else 0f)
+        if(camera.value==0f) camera.animateTo(1f,tween(900,easing=FastOutSlowInEasing))
+    }
+    fun frame(w:Float,h:Float):Pair<Float,Offset> {
+        val z=1f+(zoom-1f)*camera.value
+        val unit=w*z/133f
+        val center=Offset(60f,24f)+(focus-Offset(60f,24f))*camera.value*((z-1f)*3f).coerceIn(0f,1f)
+        return unit to (Offset(w/2,h/2)-center*unit)
+    }
     val colors=MaterialTheme.colorScheme
     val sweep=remember { Animatable(0f) }
     val wave=remember { Animatable(1f) }
@@ -81,30 +113,40 @@ internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false,sou
                 sweep.snapTo(0f)
             }
         } else if(!reduced && mark!=null) {
-            sweep.animateTo(1f,tween(760,easing=FastOutSlowInEasing))
+            sweep.animateTo(1f,tween(1350,easing=FastOutSlowInEasing))
             repeat(3) { wave.snapTo(0f);wave.animateTo(1f,tween(1150,easing=LinearEasing)) }
         }
     }
     Box(Modifier.fillMaxWidth().aspectRatio(2.12f).clip(RoundedCornerShape(20.dp))) {
         Canvas(Modifier.matchParentSize()) {
-            val scale=size.width/133f
-            val start=Offset(6.5f*scale,(size.height-48*scale)/2)
+            val (cell,start)=frame(size.width,size.height)
             drawRect(Brush.linearGradient(listOf(colors.surfaceContainer,lerp(colors.surface,colors.primary,.14f),
                 lerp(colors.surface,colors.tertiary,.12f))))
             for(i in 0..6) {
-                val y=start.y+i*8*scale
+                val y=start.y+i*8*cell
                 drawLine(colors.onSurface.copy(.055f),Offset(0f,y),Offset(size.width,y),.7.dp.toPx())
             }
+            withTransform({
+                translate(start.x,start.y)
+                scale(cell,cell,Offset.Zero)
+            }) {
+                borders.forEach { (code,paths) ->
+                    val ink=if(code==country) colors.primary else colors.tertiary
+                    paths.forEach { shape ->
+                        drawPath(shape,ink.copy(.42f))
+                        drawPath(shape,ink,style=Stroke(1.dp.toPx()/cell))
+                    }
+                }
+            }
             data.dots.forEach {
-                val p=start+it*scale
-                val side=scale*.79f
+                val p=start+it*cell
+                val side=cell*.79f
                 drawRoundRect(lerp(colors.primary,colors.secondary,it.y/48f).copy(.62f),
                     p-Offset(side/2,side/2),Size(side,side),androidx.compose.ui.geometry.CornerRadius(side*.28f))
             }
         }
         Canvas(Modifier.matchParentSize()) {
-            val unit=size.width/133f
-            val origin=Offset(6.5f*unit,(size.height-48*unit)/2)
+            val (unit,origin)=frame(size.width,size.height)
             val t=sweep.value
             if(searching && !reduced) {
                 val x=(1.4f*t-.2f)*size.width
@@ -123,13 +165,13 @@ internal fun ExitMap(country:String?,reduced:Boolean,searching:Boolean=false,sou
                 val dest=origin+mark*unit
                 var tip=dest
                 if(from!=null && from!=dest) {
-                    val ctrl=Offset((from.x+dest.x)*.5f,unit*2)
+                    val ctrl=Offset((from.x+dest.x)*.5f,(minOf(from.y,dest.y)-size.height*.23f).coerceAtLeast(3.dp.toPx()))
                     val path=Path().apply { moveTo(from.x,from.y);quadraticBezierTo(ctrl.x,ctrl.y,dest.x,dest.y) }
                     val meter=PathMeasure().apply { setPath(path,false) }
                     val trail=Path()
                     meter.getSegment(0f,meter.length*t,trail,true)
                     drawPath(trail,Brush.linearGradient(listOf(colors.secondary.copy(.14f),colors.primary),from,dest),
-                        style=Stroke(1.7.dp.toPx(),cap=StrokeCap.Round))
+                        style=Stroke(2.dp.toPx(),cap=StrokeCap.Round,pathEffect=PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(),5.dp.toPx()))))
                     if(t<1f) tip=meter.getPosition(meter.length*t)
                 }
                 if(tip.isSpecified) {

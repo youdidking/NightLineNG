@@ -15,7 +15,6 @@ android {
 }
 
 dependencies {
-    implementation("org.mindrot:jbcrypt:0.4")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.snakeyaml:snakeyaml-engine:2.9")
     testImplementation("junit:junit:4.13.2")

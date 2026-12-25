@@ -66,7 +66,7 @@ See [NOTICE](NOTICE) and [AGPLv3](licenses/Alan-AGPL-3.0.txt). The VEC sources a
 GPLv3 and AGPLv3 section 13 apply to the combined work. Provide corresponding source with distributions.
 
 [Arman VPN core v1.0.24](https://github.com/armanlife/arman-vpn-client/tree/v1.0.24)
-runs as a separate process with a NightLineNG startup modification to locate the Android [Aether relay](https://github.com/arman-org/Aether/releases/tag/arman-v2.4.0-1). The build changes are in tools/extra_engines.sh. Licenses and notices are bundled in the APK.
+runs as a separate process using the Android mobile entry point and a private local dashboard. The build changes are in tools/extra_engines.sh. Licenses and notices are bundled in the APK.
 
 ## Design references
 

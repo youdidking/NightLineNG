@@ -51,6 +51,7 @@ data class SubscriptionItem(
  */
 @Serializable
 data class AppSettings(
+    val matchLauncher:Boolean=false,
     val themeName: String = "CALM_DEFAULT",
     val isPersian: Boolean = true,
     val routingPreset: RoutingPreset = RoutingPreset.IRAN_DIRECT,

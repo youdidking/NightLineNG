@@ -212,6 +212,10 @@ abstract class NightLineVpnService : VpnService() {
         createNotificationChannel()
     }
 
+    @Volatile private var restartRequest:Intent?=null
+    protected open fun notificationAccent():Int=0xFF198E86.toInt()
+    protected open fun persianNotification():Boolean=resources.configuration.locales[0].language=="fa"
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogBus.init(this)
         if (intent?.action == ACTION_STOP) {
@@ -224,6 +228,7 @@ abstract class NightLineVpnService : VpnService() {
         // refused foreground start (API 34/35 type rules, an OEM battery
         // manager) is a reported error, never an uncaught crash.
         val ownIntent = intent?.takeIf { it.action == ACTION_START }
+        restartRequest=ownIntent?.let { Intent(it) }
         val proxyOnly = ownIntent?.getBooleanExtra(EXTRA_PROXY, false) == true
         if (!startForegroundCompat(buildNotification("Connecting..."), proxyOnly)) {
             stopSelf()
@@ -1136,7 +1141,7 @@ abstract class NightLineVpnService : VpnService() {
             // Keep history and the same time base while the watchdog rebuilds
             // the SOCKS core. Cleanup cancels this job on stop or failure.
             while (isActive && gen == generation.get()) {
-                delay(1000L)
+                delay(if(getSystemService(android.os.PowerManager::class.java)?.isInteractive==false) 5000L else 1000L)
                 // A sampler tick must never be able to end the session.
                 runCatching {
                     val curRx = AndroidTrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
@@ -1196,6 +1201,9 @@ abstract class NightLineVpnService : VpnService() {
             this, 1, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val fa=persianNotification()
+        val restart=restartRequest?.let { Intent(it) } ?: Intent(this,javaClass)
+        val restartPending=PendingIntent.getService(this,2,restart,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("NightLineNG")
             .setContentText(statusText)
@@ -1205,10 +1213,13 @@ abstract class NightLineVpnService : VpnService() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setSilent(true)
             .setShowWhen(false)
-            .setColor(0xFF198E86.toInt())
+            .setColor(notificationAccent())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(statusText))
+            .setSubText(if(_lockdown.value==true) (if(fa) "محافظت فعال" else "Lockdown") else _sessionMode.value)
+            .addAction(android.R.drawable.ic_popup_sync,if(fa) "راه‌اندازی مجدد" else "Restart",restartPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, if(resources.configuration.locales[0].language=="fa") "قطع اتصال" else "Disconnect", stopPending)
+            .addAction(0, if(fa) "قطع اتصال" else "Disconnect", stopPending)
             .build()
     }
 

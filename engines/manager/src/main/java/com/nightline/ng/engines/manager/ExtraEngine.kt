@@ -10,23 +10,24 @@ import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
-data class ExtraRoute(val kind:String,val choice:String,val mode:String,val param:String) {
-    val uri get()="nightline://$kind/$choice/$mode/$param"
+data class ExtraRoute(val kind:String,val choice:String,val mode:String,val param:String,val hello:String="auto") {
+    val uri get()="nightline://$kind/$choice/$mode/$param"+(if(hello=="auto") "" else "/$hello")
     val engine get()=if(kind=="vec") EngineType.VEC else EngineType.FIREFOX
     companion object {
         val masks=mapOf("FM-TLS" to FinalMaskFragmentEngine.PRESET_TLS_HELLO_BALANCED,
             "FM-STRICT" to FinalMaskFragmentEngine.PRESET_TLS_HELLO_STRICT,
             "FM-TCP" to FinalMaskFragmentEngine.PRESET_TCP_1_3_MERGED)
-        private val pattern=Regex("nightline://(vec|firefox)/([A-Za-z0-9-]{1,12})/([a-z0-9]+)/([a-z0-9_]+)")
+        private val pattern=Regex("nightline://(vec|firefox)/([A-Za-z0-9-]{1,12})/([a-z0-9]+)/([a-z0-9_]+)(?:/(sni|record|off|first-byte))?")
         fun parse(raw:String):ExtraRoute? {
-            val (kind,c,m,p)=pattern.matchEntire(raw)?.destructured ?: return null
+            val (kind,c,m,p,split)=pattern.matchEntire(raw)?.destructured ?: return null
             if(kind=="vec") {
+                if(split.isNotEmpty()) return null
                 if(c in masks) return if(m=="fixed" && p=="preset") ExtraRoute(kind,c,m,p) else null
                 if(VectorCatalog.VECTOR_REGISTRY.none { it.vectorId==c } ||
                     m !in setOf("auto","fixed") || !Regex("(128|256|400|512|768)(_(0|10|20|40)_(single|normal))?").matches(p)) return null
             } else if((c!="auto" && c!="fastest" && c !in java.util.Locale.getISOCountries()) ||
                 m !in setOf("auto","h1","h2","h3","relay") || p !in setOf("auto","dual","ipv4","ipv6","ipv6_first")) return null
-            return ExtraRoute(kind,c,m,p)
+            return ExtraRoute(kind,c,m,p,split.ifEmpty { "auto" })
         }
     }
 }
@@ -57,7 +58,7 @@ internal class ExtraEngine(private val context:Context,override val type:EngineT
                     initialFinalmaskEnabled=mask!=null,initialFinalmaskJson=mask.orEmpty())
                 bridge=listener
                 check(listener.start()==socksPort) { "SOCKS port busy" }
-            } else FirefoxCore.connect(context,route,socksPort,hop)
+            } else FirefoxCore.connect(context,route,socksPort,hop,this@ExtraEngine)
             currentCoroutineContext().ensureActive()
             state.value=ConnectionState.CONNECTED
             Result.success(Unit)
@@ -82,7 +83,7 @@ internal class ExtraEngine(private val context:Context,override val type:EngineT
         state.value=ConnectionState.DISCONNECTED
         runCatching { bridge?.stop() }
         bridge=null
-        if(type==EngineType.FIREFOX) FirefoxCore.shutdown()
+        if(type==EngineType.FIREFOX) FirefoxCore.releaseOwner(this)
     }
     override suspend fun stop()=withContext(Dispatchers.IO) { closeNow() }
 }

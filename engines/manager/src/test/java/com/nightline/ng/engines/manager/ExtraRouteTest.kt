@@ -28,9 +28,14 @@ class ExtraRouteTest {
     }
     @Test fun firefoxEntries() {
         assertNotNull(ExtraRoute.parse("nightline://firefox/FI/relay/auto"))
-        assertEquals(listOf("h2"),FirefoxPlan.methods("relay",false))
+        assertTrue(FirefoxPlan.methods("relay",false).isEmpty())
+        for(split in listOf("first-byte","sni","off","record")) {
+            val uri="nightline://firefox/FI/h2/ipv4/$split"
+            assertEquals(uri,ExtraRoute.parse(uri)?.uri)
+        }
+        assertNull(ExtraRoute.parse("nightline://firefox/FI/h2/ipv4/unsupported"))
         assertEquals(listOf("h2","h1"),FirefoxPlan.methods("auto",true))
-        assertEquals(listOf("h2","h3","h1"),FirefoxPlan.methods("auto",false))
+        assertEquals(listOf("h2","h1","h3"),FirefoxPlan.methods("auto",false))
         assertTrue(FirefoxPlan.retry("upstream_proxy"))
         assertFalse(FirefoxPlan.retry("location_refused"))
         assertFalse(FirefoxPlan.retry("quota"))

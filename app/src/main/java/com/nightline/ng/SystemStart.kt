@@ -11,6 +11,8 @@ import com.nightline.ng.network.vpn.NightLineVpnService
 
 /** All callers use the same validated snapshot, including always-on and sticky starts. */
 class NightLineAppVpnService : NightLineVpnService() {
+    override fun notificationAccent()=launcherTint(NightLineStore.get(applicationContext).settings.value.themeName)
+    override fun persianNotification()=NightLineStore.get(applicationContext).settings.value.isPersian
     override fun loadRequest(intent: Intent?): StartRequest {
         val store = NightLineStore.get(applicationContext)
         val id = if (intent == null) store.selectedProfileId.value else intent.getStringExtra(EXTRA_ID)
@@ -28,6 +30,11 @@ class NightLineAppVpnService : NightLineVpnService() {
         }
         var options = store.settings.value.toRuntimeOptions(profile.chainProfileId)
         val proxy = options.operatingMode == MODE_PROXY_ONLY
+        val guard=android.os.Build.VERSION.SDK_INT>=29 && isLockdownEnabled
+        if(guard) {
+            check(!proxy) { "Android lockdown requires VPN mode" }
+            options=options.copy(reconnectOnChange=true,monitorTunnel=true)
+        }
         if (intent == null) check(!proxy) { "Always-on needs VPN mode." }
         else {
             check(proxy == intent.getBooleanExtra(EXTRA_PROXY, false)) { "Mode changed. Please reconnect." }
@@ -84,5 +91,25 @@ class BootReceiver : BroadcastReceiver() {
                     "Start on boot was refused by the system (${err.javaClass.simpleName})."
                 )
             }
+    }
+}
+
+
+private val launcherColors=linkedMapOf(
+    "CALM_DEFAULT" to 0xFF61F5CB.toInt(),
+    "NEON_COAST" to 0xFFFF8EC1.toInt(),
+    "FRONTIER_DUSK" to 0xFFFFD181.toInt(),
+    "MIDNIGHT_EMERALD" to 0xFF53E4B8.toInt(),
+    "NIGHTLINE_PANEL" to 0xFF254589.toInt(),
+    "NIGHTLINE_VINTAGE" to 0xFFF0C993.toInt()
+)
+internal fun launcherTint(theme:String)=launcherColors[theme] ?: launcherColors.values.first()
+internal fun applyLauncher(context:Context,theme:String) {
+    val pm=context.packageManager
+    val selected=theme.takeIf { it in launcherColors } ?: "CALM_DEFAULT"
+    for(name in launcherColors.keys.sortedBy { it!=selected }) {
+        val component=android.content.ComponentName(context,"com.nightline.ng"+".Launch"+name)
+        val state=if(name==selected) 1 else 2
+        if(pm.getComponentEnabledSetting(component)!=state) pm.setComponentEnabledSetting(component,state,android.content.pm.PackageManager.DONT_KILL_APP)
     }
 }

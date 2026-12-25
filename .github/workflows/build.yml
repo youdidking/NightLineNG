@@ -121,7 +121,7 @@ jobs:
       - name: Verify and stage PattNG assets
         run: |
           bash tools/android_public.sh
-          bash tools/extra_engines.sh
+          ANDROID_NDK_ROOT="${{ steps.preview-ndk.outputs.ndk-path }}" bash tools/extra_engines.sh
           python3 tools/prepare_patt.py
           for abi in arm64-v8a armeabi-v7a; do
             for file in libfree.so libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
@@ -166,16 +166,16 @@ jobs:
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
             grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
             grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
-            cp "$apk" "dist/NightLineNG-v1.2.3-preview-$abi.apk"
+            cp "$apk" "dist/NightLineNG-v1.2.4-preview-$abi.apk"
           done
           cd dist
-          sha256sum NightLineNG-v1.2.3-preview-*.apk > SHA256SUMS.txt
+          sha256sum NightLineNG-v1.2.4-preview-*.apk > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Downloadable preview APKs and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: NightLineNG-v1.2.3-preview-ARM-${{ github.run_number }}
+          name: NightLineNG-v1.2.4-preview-ARM-${{ github.run_number }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -789,7 +789,7 @@ jobs:
       - name: Verify and stage PattNG assets
         run: |
           bash tools/android_public.sh
-          bash tools/extra_engines.sh
+          ANDROID_NDK_ROOT="${{ steps.setup-ndk.outputs.ndk-path }}" bash tools/extra_engines.sh
           python3 tools/prepare_patt.py
           for abi in arm64-v8a armeabi-v7a; do
             for file in libfree.so libconcord.so libpatt.so libpsiphon-tunnel-core.so liblyrebird.so; do
@@ -979,10 +979,10 @@ jobs:
           body: |
             <div dir="rtl">
 
-            ## 🌙 نایت‌لاین ۱٫۲٫۳
+            ## 🌙 نایت‌لاین ۱٫۲٫۴
 
-            - مسیر کمکی WARP برای Firefox VPN و امکان انتخاب دستی آن
-            - بهبود بررسی اتصال و نمایش وضعیت خطاهای مسیر ورودی
+            - به‌روزرسانی Firefox VPN و صفحهٔ تنظیمات اتصال
+            - نقشهٔ متحرک، آیکون‌های هماهنگ با تم و راه‌اندازی مجدد از اعلان
 
             **نصب** · برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را انتخاب کنید. برای به‌روزرسانی مستقیم باید امضای نسخهٔ قبلی و جدید یکسان باشد.
 

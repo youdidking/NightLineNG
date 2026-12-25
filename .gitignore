@@ -12,6 +12,7 @@ app/src/main/jniLibs/
 app/src/main/assets/*
 !app/src/main/assets/bridges.txt
 !app/src/main/assets/atlas.txt
+!app/src/main/assets/regions.txt
 !app/src/main/assets/cdn_catalog.json
 core/design/src/main/res/font/
 engines/manager/libs/

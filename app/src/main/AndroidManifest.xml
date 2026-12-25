@@ -54,11 +54,44 @@
         <activity
             android:name=".MainActivity"
             android:exported="true">
+        </activity>
+        <activity-alias android:name="com.nightline.ng.LaunchCALM_DEFAULT" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name="com.nightline.ng.LaunchNEON_COAST" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/nl_neon_coast">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.nightline.ng.LaunchFRONTIER_DUSK" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/nl_frontier_dusk">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.nightline.ng.LaunchMIDNIGHT_EMERALD" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/nl_midnight_emerald">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.nightline.ng.LaunchNIGHTLINE_PANEL" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/nl_nightline_panel">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.nightline.ng.LaunchNIGHTLINE_VINTAGE" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/nl_nightline_vintage">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
 
         <service
             android:name=".NightLineAppVpnService"

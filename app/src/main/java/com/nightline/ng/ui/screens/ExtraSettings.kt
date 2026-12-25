@@ -30,6 +30,8 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
     val selected by store.selectedProfileId.collectAsState()
     val vectors=VectorCatalog.VECTOR_REGISTRY
     var choice by remember(fox) { mutableStateOf(if(fox) "auto" else vectors.first().vectorId) }
+    var split by remember(fox) { mutableStateOf("auto") }
+    var expanded by remember(fox) { mutableStateOf(false) }
     var mode by remember(fox) { mutableStateOf("auto") }
     var param by remember(fox) { mutableStateOf(if(fox) "auto" else "400") }
     var mask by remember(fox) { mutableStateOf("off") }
@@ -43,6 +45,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         if(r.choice in ExtraRoute.masks) mask=r.choice else {
             mask="off"
             choice=r.choice
+            split=r.hello
             mode=r.mode
             param=if(fox) r.param else r.param.substringBefore('_')
             jitter=r.param.split('_').getOrNull(1) ?: "20"
@@ -76,7 +79,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
     }
     var status by remember(choice,mode,param,mask,jitter,tls,if(fox) null else target?.id) { mutableStateOf("") }
     val route=when {
-        fox -> ExtraRoute("firefox",choice,mode,param)
+        fox -> ExtraRoute("firefox",choice,mode,param,split)
         mask!="off" -> ExtraRoute("vec",mask,"fixed","preset")
         else -> ExtraRoute("vec",choice,mode,if(jitter=="20" && tls=="normal") param else "${param}_${jitter}_$tls")
     }
@@ -101,7 +104,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                     }
                 }) { Text(L(fa,"انتخاب نسخهٔ مستقیم","Select direct profile")) }
             }
-            SectionLabel(L(fa,"حساب Mozilla","Mozilla account"))
+            NLCard(title=L(fa,"حساب Mozilla","Mozilla account")) {
             if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             rows.forEach { row ->
                 val title=(if(row.active) "✓ " else "")+row.email+
@@ -127,19 +130,31 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 OutlinedButton(onClick={accounts=true},enabled=!loading) { Text(L(fa,"ورود با Mozilla","Mozilla sign-in")) }
                 TextButton(onClick={reload++},enabled=!loading) { Text(L(fa,"تازه‌سازی","Refresh")) }
             }
-            SectionLabel(L(fa,"موقعیت","Location")+" · "+countries.size)
+            }
+            NLCard(title=L(fa,"موقعیت خروجی","Exit location")+" · "+countries.size) {
+            if(choice.length==2) CountryBadge(choice)
             ChoiceChips(listOf("auto" to L(fa,"پیشنهادی","Recommended"),"fastest" to L(fa,"سریع‌ترین","Fastest")),choice) { choice=it }
             if(choice.length==2 && choice !in countries) Text(L(fa,"کشور ذخیره‌شده","Saved region")+" · "+choice)
             if(countries.isNotEmpty()) CountryMenu(fa,choice.takeIf { it.length==2 }.orEmpty(),countries) { choice=it.ifEmpty { "auto" } }
-            SectionLabel(L(fa,"پروتکل انتقال","Transport"))
-            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1","relay" to "WARP → H2"),mode) { mode=it }
-            if(mode=="relay") Text(L(fa,"اتصال به موزیلا فقط از مسیر WARP انجام می‌شود. زنجیرهٔ دستی را خاموش کنید.",
-                "Mozilla is reached only through WARP. Disable any custom entry."),style=MaterialTheme.typography.bodySmall)
+            }
+            NLCard(title=L(fa,"پروتکل انتقال","Transport")) {
+            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1"),mode) { mode=it }
+            if(mode=="relay") Text(L(fa,"ورودی قدیمی است. یک پروتکل انتخاب و ذخیره کنید.","Legacy route. Select and save a transport."),color=MaterialTheme.colorScheme.error)
+            TextButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()) {
+                Text(L(fa,"تنظیمات پیشرفته","Advanced settings") + if(expanded) "  −" else "  +")
+            }
+            androidx.compose.animation.AnimatedVisibility(visible=expanded) {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            SectionLabel("TLS · ClientHello")
+            ChoiceChips(listOf("auto" to "Auto","off" to "Off","sni" to "SNI","record" to "Record","first-byte" to "First byte"),split) { split=it }
             SectionLabel(L(fa,"نسخهٔ IP سرور","Upstream IP version"))
             ChoiceChips(listOf("auto" to "Auto","dual" to "Dual","ipv4" to "IPv4","ipv6" to "IPv6",
                 "ipv6_first" to L(fa,"اول IPv6","Prefer IPv6")),param) { param=it }
             Text(L(fa,"برای استفاده از مسیر ورودی، پس از ذخیره از منوی نود «زنجیره» را بزنید.",
                 "To add an entry proxy, save first and choose Chain in the node menu."))
+                }
+            }
+            }
         } else {
             Text(target?.label ?: L(fa,"ابتدا یک نود TCP انتخاب کنید","Select a TCP node first"))
             if(target?.supportsDpi!=true) Text(L(fa,"برای نودهای TCP بدون زنجیره در دسترس است.","Requires an unchained TCP node."))
@@ -169,7 +184,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 onClick={applyToNode(route.uri)}) { Text(L(fa,"اعمال روی نود","Apply to node")) }
             if(target?.dpiRoute!=null) TextButton(onClick={applyToNode(null)}) { Text(L(fa,"غیرفعال کردن","Disable")) }
         } else {
-        Button(enabled=rows.any { it.ready } && !loading,modifier=Modifier.fillMaxWidth(),onClick={
+        Button(enabled=mode!="relay" && rows.any { it.ready } && !loading,modifier=Modifier.fillMaxWidth(),onClick={
             val id=saved.find { it.rawConfig==route.uri && it.id==selected }?.id
                 ?: saved.find { it.rawConfig==route.uri && it.chainProfileId==null && it.dpiRoute==null }?.id
                 ?: UUID.randomUUID().toString()
@@ -188,6 +203,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 mask=it.choice.takeIf { key -> key in ExtraRoute.masks } ?: "off"
                 if(mask=="off") {
                     choice=it.choice
+                    split=it.hello
                     mode=it.mode
                     val parts=it.param.split('_')
                     param=if(fox) it.param else parts.first()
@@ -196,7 +212,14 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 }
              }
             store.selectProfile(p.id)
-        }) { Text((if(selected==p.id) "✓ " else "")+p.label+" · "+nodeDescriptor(p,fa)+when { fox -> " · "+p.rawConfig.substringAfterLast('/'); p.rawConfig.endsWith("/preset") -> ""; else -> " · "+p.rawConfig.substringAfterLast('/').replace("_"," / ") }) }
+        }) {
+            Column(Modifier.fillMaxWidth().padding(6.dp)) {
+                Text((if(selected==p.id) "✓ " else "")+p.label,style=MaterialTheme.typography.titleSmall)
+                val details=ExtraRoute.parse(p.rawConfig)
+                Text(nodeDescriptor(p,fa)+(details?.let { " · "+it.param+" · TLS "+it.hello }.orEmpty()),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
     if(pick) {
         var query by remember { mutableStateOf("") }

@@ -957,7 +957,15 @@ private fun AutomationSettings(
 @Composable
 private fun AppearanceSettings(store: NightLineStore, settings: AppSettings) {
     val isFa = settings.isPersian
+    val iconContext=LocalContext.current.applicationContext
     NLCard(title = L(isFa, "تم", "Theme")) {
+        SettingSwitch(L(isFa,"رنگ آیکون مطابق تم","Match launcher icon to theme"),checked=settings.matchLauncher) { enabled ->
+            store.updateSettings { it.copy(matchLauncher=enabled) }
+        }
+        androidx.compose.runtime.LaunchedEffect(settings.themeName,settings.matchLauncher) {
+            runCatching { com.nightline.ng.applyLauncher(iconContext,if(settings.matchLauncher) settings.themeName else "CALM_DEFAULT") }
+                .onFailure { android.widget.Toast.makeText(iconContext,L(isFa,"تغییر آیکون انجام نشد","Icon change failed"),android.widget.Toast.LENGTH_SHORT).show() }
+        }
         AppThemeStyle.entries.forEach { style ->
             val palette = remember(style) { schemeFor(style) }
             val current = settings.themeName == style.name
