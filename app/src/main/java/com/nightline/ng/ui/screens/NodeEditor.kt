@@ -75,7 +75,7 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
                 }
                 if(fox!=null) {
                     OutlinedTextField(region,{region=it.trim().take(7)},label={Text("JP / auto / fastest")},singleLine=true)
-                    ChoiceChips(listOf("auto" to "Auto","h1" to "HTTP/1.1","h2" to "HTTP/2","h3" to "HTTP/3"),method) { method=it }
+                    ChoiceChips(listOf("auto" to "Auto","h1" to "HTTP/1.1","h2" to "HTTP/2","h3" to "HTTP/3","relay" to "WARP → H2"),method) { method=it }
                 }
                 if(editable) {
                     Text(L(fa,"فیلد اختیاری را برای حذف خالی کنید. برای تغییر ساختار از نمای خام استفاده کنید.",

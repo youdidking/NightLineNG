@@ -26,6 +26,16 @@ class ExtraRouteTest {
             assertEquals(EngineType.FIREFOX, route.engine)
         }
     }
+    @Test fun firefoxEntries() {
+        assertNotNull(ExtraRoute.parse("nightline://firefox/FI/relay/auto"))
+        assertEquals(listOf("h2"),FirefoxPlan.methods("relay",false))
+        assertEquals(listOf("h2","h1"),FirefoxPlan.methods("auto",true))
+        assertEquals(listOf("h2","h3","h1"),FirefoxPlan.methods("auto",false))
+        assertTrue(FirefoxPlan.retry("upstream_proxy"))
+        assertFalse(FirefoxPlan.retry("location_refused"))
+        assertFalse(FirefoxPlan.retry("quota"))
+        assertFalse(FirefoxPlan.retry("chain_changed"))
+    }
     @Test fun malformedProfiles() {
         listOf("vec/VEC-99/fixed/400","vec/VEC-01/auto/0","firefox/ZZ/h2/auto",
             "firefox/DE/h4/dual","firefox/auto/h3/ipv4?key=secret","firefox/DE/h2/auto/..")

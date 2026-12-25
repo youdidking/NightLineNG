@@ -132,7 +132,9 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
             if(choice.length==2 && choice !in countries) Text(L(fa,"کشور ذخیره‌شده","Saved region")+" · "+choice)
             if(countries.isNotEmpty()) CountryMenu(fa,choice.takeIf { it.length==2 }.orEmpty(),countries) { choice=it.ifEmpty { "auto" } }
             SectionLabel(L(fa,"پروتکل انتقال","Transport"))
-            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1"),mode) { mode=it }
+            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"h2" to "HTTP/2","h3" to "HTTP/3","h1" to "HTTP/1.1","relay" to "WARP → H2"),mode) { mode=it }
+            if(mode=="relay") Text(L(fa,"اتصال به موزیلا فقط از مسیر WARP انجام می‌شود. زنجیرهٔ دستی را خاموش کنید.",
+                "Mozilla is reached only through WARP. Disable any custom entry."),style=MaterialTheme.typography.bodySmall)
             SectionLabel(L(fa,"نسخهٔ IP سرور","Upstream IP version"))
             ChoiceChips(listOf("auto" to "Auto","dual" to "Dual","ipv4" to "IPv4","ipv6" to "IPv6",
                 "ipv6_first" to L(fa,"اول IPv6","Prefer IPv6")),param) { param=it }

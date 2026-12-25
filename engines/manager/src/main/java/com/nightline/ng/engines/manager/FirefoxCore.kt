@@ -1,6 +1,7 @@
 package com.nightline.ng.engines.manager
 
 import android.content.Context
+import com.nightline.ng.engines.api.LogBus
 import android.os.SystemClock
 import java.io.File
 import java.net.InetAddress
@@ -33,7 +34,11 @@ object FirefoxCore {
         "refused" -> "Server refused connection"
         "server" -> "Mozilla service error"
         "test_site" -> "Connection check unreachable"
-        else -> "Could not verify the Mozilla tunnel"
+        "other","timeout" -> "Mozilla connection timed out"
+        "relay_missing" -> "Android relay unavailable"
+        "chain_changed" -> "Entry proxy not applied"
+        "relay_timeout" -> "WARP could not establish a route to Mozilla"
+        else -> "Mozilla connection failed"
     }
     private val gate=Mutex()
     private val http=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
@@ -54,15 +59,16 @@ object FirefoxCore {
             if(json.isBlank()) JSONObject() else if(json.trimStart().startsWith("[")) JSONObject().put("locations",org.json.JSONArray(json)) else JSONObject(json)
         }
     }
-    private fun network(cfg:JSONObject,hop:Int?) {
+    private fun network(cfg:JSONObject,hop:Int?,relay:Boolean=false) {
         val net=cfg.optJSONObject("network") ?: JSONObject()
         net.put("upstream_proxy_enabled",hop!=null).put("upstream_proxy_type","socks5")
             .put("upstream_proxy",hop?.let { "127.0.0.1:$it" }.orEmpty())
-            .put("warp_enabled",hop==null).put("warp_only",false).put("warp_always",false)
+            .put("warp_enabled",hop==null).put("warp_only",false).put("warp_always",relay && hop==null)
         cfg.put("network",net)
         // The app owns direct/blocked destinations, not the nested proxy.
         val routing=cfg.optJSONObject("routing") ?: JSONObject()
         routing.put("region","").put("direct",org.json.JSONArray()).put("warp_services",org.json.JSONArray())
+            .put("warp_other_ports",false).put("warp",org.json.JSONArray())
         cfg.put("routing",routing)
     }
     private suspend fun ensure(context:Context,hop:Int?=null) {
@@ -89,6 +95,8 @@ object FirefoxCore {
         val pb=ProcessBuilder(bin.path,"-app","-data-dir",dir.path).directory(dir).redirectErrorStream(true)
         pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
         pb.environment()["HOME"]=dir.path
+        pb.environment()["TMPDIR"]=dir.path
+        pb.environment()["LD_LIBRARY_PATH"]=bin.parentFile!!.absolutePath
         val child=pb.start()
         process=child
         thread(isDaemon=true,name="Firefox-output") {
@@ -161,55 +169,89 @@ object FirefoxCore {
             ?: throw Failure("Open Firefox VPN settings to sign in or renew your account")
         if(!account.active) call("accounts/"+key(account.id)+"/activate",JSONObject())
         currentCoroutineContext().ensureActive()
-        val methods=when {
-            route.mode!="auto" -> listOf(route.mode)
-            hop!=null -> listOf("h2","h1")
-            else -> listOf("h2","h3","h1")
-        }
-        if(hop!=null && route.mode=="h3") throw Failure("HTTP/3 requires a direct route. Select HTTP/2 or Auto")
+        if(hop!=null && route.mode in setOf("h3","relay"))
+            throw Failure("A custom entry requires Auto, HTTP/2 or HTTP/1.1")
+        val methods=FirefoxPlan.methods(route.mode,hop!=null)
+        val deadline=SystemClock.elapsedRealtime()+if(hop==null) 195000L else 130000L
         var last="timeout"
         for(transport in methods) {
             currentCoroutineContext().ensureActive()
-            last=attempt(route,port,hop,transport)
+            if(deadline-SystemClock.elapsedRealtime()<5000L) break
+            LogBus.log("Firefox","Starting ${transport.uppercase()} · "+when {
+                hop!=null -> "custom entry"
+                route.mode=="relay" -> "WARP entry"
+                else -> "automatic route"
+            })
+            last=attempt(route,port,hop,transport,deadline)
             if(last=="ok") {
                 serving=true
                 return@withLock
             }
-            if(last in setOf("sign_in","no_account","not_entitled","quota","region","location_refused","upstream_proxy","no_network")) break
+            LogBus.log("Firefox","${transport.uppercase()} · ${reason(last)}","WARN")
+            if(!FirefoxPlan.retry(last)) break
         }
-        throw Failure(if(last=="timeout") "Timed out waiting for Mozilla" else reason(last))
+        throw Failure(reason(last))
     }
-    private suspend fun attempt(route:ExtraRoute,port:Int,hop:Int?,transport:String):String {
+
+    private suspend fun attempt(route:ExtraRoute,port:Int,hop:Int?,transport:String,deadline:Long):String {
         call("power",JSONObject().put("on",false))
         val cfg=call("settings").getJSONObject("config")
         cfg.getJSONObject("proxy").put("listen","127.0.0.1:$port").put("transport",transport)
             .put("ip_version",route.param).put("server","").put("username","").put("password","")
             .put("country",if(route.choice=="auto") "" else route.choice)
-        network(cfg,hop)
+        val forceRelay=route.mode=="relay"
+        network(cfg,hop,forceRelay)
         call("settings",JSONObject().put("config",cfg),"PUT")
         call("power",JSONObject().put("on",true))
-        val until=SystemClock.elapsedRealtime()+if(route.mode=="auto") 60000L else 90000L
+        // Connect clears last_test and schedules the core's own wake and test.
+        // A listening socket alone may still belong to a sleeping proxy.
+        var stage=""
         var last="timeout"
-        while(alive() && SystemClock.elapsedRealtime()<until) {
+        var readyAt=0L
+        var checked=false
+        while(alive() && SystemClock.elapsedRealtime()<deadline) {
             currentCoroutineContext().ensureActive()
             val status=call("status")
+            if(status.optBoolean("no_network")) return "no_network"
             val failure=status.optString("connect_failure")
-            if(failure.isNotBlank()) return failure
+            val warp=status.optJSONObject("warp")
+            val starting=warp?.optBoolean("starting")==true
+            if(failure.isNotBlank()) return if(failure=="other" && last!="timeout") last else failure
+            if(hop==null && warp?.optBoolean("available")!=true) return "relay_missing"
+            if(forceRelay && warp?.optBoolean("on")!=true) return "relay_missing"
+            if(hop!=null && status.optString("upstream_proxy")!="127.0.0.1:$hop") return "chain_changed"
             val proxy=status.optJSONObject("proxy")
-            if(proxy!=null && proxy.optString("listen")=="127.0.0.1:$port" && localSocksReady(port)) {
-                val wake=proxy.optString("wake_error_code")
-                if(wake.isNotEmpty()) last=wake
-                // The core tests Mozilla itself. A listener alone can be asleep.
-                val test=try { call("test",JSONObject()) } catch(_:java.io.IOException) { null } catch(_:Failure) { null }
-                if(test?.optBoolean("ok")==true) return "ok"
-                val code=test?.optString("error_code").orEmpty()
-                if(code.isNotBlank()) last=code
-                if(last in setOf("sign_in","no_account","not_entitled","quota","location_refused","region")) return last
-                if(code=="test_site" && wake.isEmpty() &&
-                    TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",6000)>0) return "ok"
-                delay(1500)
+            val wake=proxy?.optString("wake_error_code").orEmpty()
+            if(wake.isNotEmpty()) last=wake
+            val pending=status.optBoolean("connect_pending")
+            val next=when {
+                starting -> "Searching for WARP entry"
+                pending && warp?.optBoolean("active")==true -> "Connecting via WARP"
+                pending -> "Waiting for Mozilla"
+                else -> "Checking tunnel"
             }
-            delay(450)
+            if(stage!=next) { stage=next; LogBus.log("Firefox",stage) }
+            if(starting) last="relay_timeout"
+            else if(last=="relay_timeout" && warp?.optBoolean("ready")==true) last="timeout"
+            if(!pending && proxy!=null && proxy.optString("listen")=="127.0.0.1:$port" &&
+                status.optJSONObject("state")?.optString("phase")=="running" &&
+                (!forceRelay || (warp?.optBoolean("active")==true && warp?.optBoolean("ready")==true))) {
+                val now=SystemClock.elapsedRealtime()
+                if(readyAt==0L) readyAt=now
+                val test=status.optJSONObject("last_test")
+                val code=test?.optString("error_code").orEmpty()
+                if(code.isNotEmpty()) last=code
+                if(!FirefoxPlan.retry(last)) return last
+                if(wake.isEmpty() && !proxy.has("sleeping_since") && localSocksReady(port)) {
+                    if(test?.optBoolean("ok")==true) return "ok"
+                    if(!checked && (code=="test_site" || now-readyAt>=18000L)) {
+                        checked=true
+                        if(TunnelProbe.socks204Delay(port,"https://cp.cloudflare.com/generate_204",6000)>0) return "ok"
+                    }
+                }
+                if(now-readyAt>=30000L) return last
+            }
+            delay(if(starting) 1000L else 500L)
         }
         if(!alive()) throw Failure("Local service stopped")
         return last
@@ -222,4 +264,15 @@ object FirefoxCore {
         runCatching { p?.outputStream?.close() }
         runCatching { p?.destroy() }
     }
+}
+
+internal object FirefoxPlan {
+    fun methods(mode:String, chained:Boolean):List<String> = when {
+        mode=="relay" -> listOf("h2")
+        mode!="auto" -> listOf(mode)
+        chained -> listOf("h2","h1")
+        else -> listOf("h2","h3","h1")
+    }
+    fun retry(code:String)=code !in setOf("sign_in","no_account","not_entitled","quota","region",
+        "location_refused","no_network","chain_changed","relay_missing")
 }

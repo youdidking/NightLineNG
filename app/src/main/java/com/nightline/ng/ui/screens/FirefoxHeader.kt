@@ -38,7 +38,12 @@ internal fun FirefoxHeader(fa:Boolean,region:String,mode:String,user:FirefoxCore
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text("Firefox VPN",style=MaterialTheme.typography.titleMedium)
-                Text((via ?: L(fa,"مستقیم","Direct"))+" · "+mode.uppercase(),style=MaterialTheme.typography.labelLarge)
+                val path=when {
+                    via!=null -> "$via · ${mode.uppercase()}"
+                    mode=="relay" -> "WARP → HTTP/2"
+                    else -> L(fa,"مسیر خودکار","Automatic route")+" · "+mode.uppercase()
+                }
+                Text(path,style=MaterialTheme.typography.labelLarge)
                 Text(when {
                     user?.ready!=true -> L(fa,"ورود لازم است","Sign in required")
                     user.remaining>=0 -> L(fa,"باقی‌مانده","Remaining")+" · "+(user.remaining/1048576)+" MB"
