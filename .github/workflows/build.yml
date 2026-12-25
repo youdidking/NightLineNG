@@ -251,46 +251,18 @@ jobs:
         with:
           ndk-version: r27d
 
-      - name: Download SIL OFL-1.1 Fonts & Iran GeoData
+      - name: Verify and unpack bundled fonts and licenses
         run: |
-          mkdir -p core/design/src/main/res/font
+          set -euo pipefail
+          echo "55ccf9492946c348ab12a7704f10fa49871400be5b5d760c53ed543f34077c78  tools/fonts-and-licenses.zip" | sha256sum -c -
+          unzip -oq tools/fonts-and-licenses.zip
           mkdir -p app/src/main/assets/rules
-
-          # Vazirmatn (SIL OFL-1.1)
-          curl -fsSL "https://github.com/rastikerdar/vazirmatn/raw/master/fonts/ttf/Vazirmatn-Regular.ttf" -o core/design/src/main/res/font/vazirmatn_regular.ttf
-          curl -fsSL "https://github.com/rastikerdar/vazirmatn/raw/master/fonts/ttf/Vazirmatn-Medium.ttf" -o core/design/src/main/res/font/vazirmatn_medium.ttf
-          curl -fsSL "https://github.com/rastikerdar/vazirmatn/raw/master/fonts/ttf/Vazirmatn-Bold.ttf" -o core/design/src/main/res/font/vazirmatn_bold.ttf
-          curl -fsSL "https://github.com/rastikerdar/vazirmatn/raw/master/fonts/ttf/Vazirmatn-ExtraBold.ttf" -o core/design/src/main/res/font/vazirmatn_extrabold.ttf
-
-          # JetBrains Mono (SIL OFL-1.1)
-          curl -fsSL "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-Regular.ttf" -o core/design/src/main/res/font/jetbrains_mono_regular.ttf
-          curl -fsSL "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-SemiBold.ttf" -o core/design/src/main/res/font/jetbrains_mono_semibold.ttf
-
-          # Display Logo Fonts (SIL OFL-1.1)
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/rye/Rye-Regular.ttf" -o core/design/src/main/res/font/rye_regular.ttf
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/cinzeldecorative/CinzelDecorative-Bold.ttf" -o core/design/src/main/res/font/cinzel_decorative_bold.ttf
-
-          # Font licenses (SIL OFL-1.1), bundled as assets -- never in res/font,
-          # where a .txt would break resource compilation. Mandatory: an OFL
-          # font without its licence text must not ship.
-          mkdir -p app/src/main/assets/licenses/fonts
           for family in vazirmatn jetbrainsmono rye cinzeldecorative; do
-            curl -fsSL "https://github.com/google/fonts/raw/main/ofl/${family}/OFL.txt" \
-              -o "app/src/main/assets/licenses/fonts/${family}-OFL.txt"
-            test -s "app/src/main/assets/licenses/fonts/${family}-OFL.txt"
+            test -s "app/src/main/assets/licenses/fonts/$family-OFL.txt"
           done
-
-          # Iran GeoIP & GeoSite (Chocolate4U)
-          # tools/prepare_android.py installs the hash-checked rules for both build modes.
-          mkdir -p app/src/main/assets/licenses
           for repo in Iran-v2ray-rules Iran-sing-box-rules; do
-            out="app/src/main/assets/licenses/${repo}-LICENSE.txt"
-            curl -fsSL "https://raw.githubusercontent.com/Chocolate4U/${repo}/main/LICENSE" -o "$out" \
-              || curl -fsSL "https://raw.githubusercontent.com/Chocolate4U/${repo}/main/LICENSE.md" -o "$out"
-            test -s "$out"
+            test -s "app/src/main/assets/licenses/$repo-LICENSE.txt"
           done
-
-          ls -lh core/design/src/main/res/font/ app/src/main/assets/rules/ app/src/main/assets/licenses/fonts/
 
       # Offline server country: DB-IP IP to Country Lite, CC BY 4.0 with
       # attribution (Settings credits + assets/licenses below). One pinned
@@ -307,7 +279,7 @@ jobs:
           DBIP_MONTH="2026-12"
           DBIP_SHA1="54e57bdfda449e0be2dc91c3331e1a6aa6f5d7ac"
           mkdir -p app/src/main/assets/geoip app/src/main/assets/licenses
-          curl -fsSL "https://download.db-ip.com/free/dbip-country-lite-${DBIP_MONTH}.csv.gz" \
+          curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "https://download.db-ip.com/free/dbip-country-lite-${DBIP_MONTH}.csv.gz" \
             -o /tmp/dbip-country-lite.csv.gz
           GZ_SHA1="$(sha1sum /tmp/dbip-country-lite.csv.gz | cut -d' ' -f1)"
           CSV_SHA1="$(gzip -dc /tmp/dbip-country-lite.csv.gz | sha1sum | cut -d' ' -f1)"
@@ -548,8 +520,8 @@ jobs:
           set -euo pipefail
           TOR_VER="0.4.9.17"
           BASE="https://repo1.maven.org/maven2/info/guardianproject/tor-android/${TOR_VER}"
-          curl -fsSL "${BASE}/tor-android-${TOR_VER}.aar" -o /tmp/tor-android.aar
-          curl -fsSL "${BASE}/tor-android-${TOR_VER}.aar.sha1" -o /tmp/tor-android.aar.sha1
+          curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "${BASE}/tor-android-${TOR_VER}.aar" -o /tmp/tor-android.aar
+          curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "${BASE}/tor-android-${TOR_VER}.aar.sha1" -o /tmp/tor-android.aar.sha1
           echo "$(cat /tmp/tor-android.aar.sha1)  /tmp/tor-android.aar" | sha1sum -c -
           rm -rf /tmp/tor-aar && mkdir -p /tmp/tor-aar
           unzip -q /tmp/tor-android.aar -d /tmp/tor-aar
@@ -563,7 +535,7 @@ jobs:
           # TorCountries derives both address families from the existing DB-IP table.
           test -s app/src/main/assets/geoip/country.bin
           mkdir -p app/src/main/assets/licenses
-          curl -fsSL "https://raw.githubusercontent.com/guardianproject/tor-android/8a79302e9b931e4545583d935dd71df1b0148941/LICENSE" \
+          curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "https://raw.githubusercontent.com/guardianproject/tor-android/8a79302e9b931e4545583d935dd71df1b0148941/LICENSE" \
             -o app/src/main/assets/licenses/tor-android-LICENSE.txt
           ls -lh app/src/main/jniLibs/*/libtor.so app/src/main/assets/tor/ || true
 
@@ -743,13 +715,13 @@ jobs:
           NL_SHA="07b5cf84b20b956af79ea032a66b253c04d2d113"
           NL_BASE="https://raw.githubusercontent.com/youdidking/NightLine/${NL_SHA}"
           mkdir -p app/src/main/assets/nightline app/src/main/assets/licenses/nightline
-          curl -fsSL "${NL_BASE}/worker-single-file.js" \
+          curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "${NL_BASE}/worker-single-file.js" \
             -o app/src/main/assets/nightline/worker-single-file.js
           echo "0b3705aa2b7c693ada92265bf31c0867e8f91c39d2a318f622951d33d52a493f  app/src/main/assets/nightline/worker-single-file.js" \
             | sha256sum -c -
           # Attribution / free-service notices required by the licence.
           for file in LICENSE FONT_LICENSES.txt THIRD_PARTY_NOTICES.txt; do
-            curl -fsSL "${NL_BASE}/${file}" \
+            curl --retry 5 --retry-delay 3 --retry-max-time 180 --connect-timeout 20 -fsSL "${NL_BASE}/${file}" \
               -o "app/src/main/assets/licenses/nightline/${file}"
           done
           wc -c app/src/main/assets/nightline/worker-single-file.js
