@@ -28,10 +28,14 @@ object PattRuntime {
         require(valid(raw))
         return raw.substringAfter('?',"0/0/0/auto/auto/180/auto").split('/')
     }
-    fun overlay(raw:String):String {
+    fun overlay(raw:String,preferred:JsonObject?=null):String {
         val o=options(raw)
         return buildJsonObject {
             val method=raw.substringBefore('?').split('/').getOrNull(4)
+            if(method=="auto" || method=="cdn") {
+                put("FrontedMeekCDNScanUseBuiltInSpec",true)
+                if(preferred!=null) put("FrontedMeekCDNScanSpec",preferred)
+            }
             if(method=="conduit") putJsonArray("LimitTunnelProtocols") {
                 com.nightline.ng.engines.api.PsiphonSettings.protocolGroups.getValue("conduit").forEach { add(it) }
             }
@@ -82,7 +86,7 @@ object PattRuntime {
         return args
     }
 
-    fun environment(ctx:Context,pb:ProcessBuilder,raw:String?=null,dir:File=home(ctx)) {
+    fun environment(ctx:Context,pb:ProcessBuilder,raw:String?=null,dir:File=home(ctx),route:com.nightline.ng.engines.api.RouteOptions?=null) {
         val native=ctx.applicationInfo.nativeLibraryDir
         pb.directory(dir)
         pb.environment().apply {
@@ -90,7 +94,19 @@ object PattRuntime {
             if(raw!=null) put("PATTNG_AETHER_SESSION","1")
             if(raw!=null && raw.startsWith("patt://psiphon/")) {
                 val file=File(dir,"psiphon-overlay.json")
-                file.writeText(overlay(raw))
+                val preferred=route?.takeIf { it.cdnGroup.isNotBlank() }?.let { selection ->
+                    val catalog=ctx.assets.open("cdn_catalog.json").bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
+                    val group=catalog.getValue(selection.cdnGroup).jsonObject
+                    buildJsonObject {
+                        put("IPCandidates",if(selection.cdnIp.isEmpty()) group.getValue("IPCandidates") else
+                            JsonArray(listOf(JsonPrimitive(selection.cdnIp))))
+                        put("SNIServerNames",if(selection.sni.isEmpty()) group.getValue("SNIServerNames") else
+                            JsonArray(listOf(JsonPrimitive(selection.sni))))
+                    }
+                }
+                file.writeText(overlay(raw,preferred))
+                com.nightline.ng.engines.api.LogBus.log("Psiphon","Starting · "+raw.substringBefore('?').split('/')[4]+" · "+
+                    (route?.cdnGroup?.takeIf { it.isNotBlank() } ?: "Auto"))
                 put("AETHER_PSIPHON_CONFIG",file.absolutePath)
             }
             put("HOME",dir.absolutePath)

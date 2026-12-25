@@ -240,6 +240,7 @@ internal fun HomeScreen(
             if(connectionState==ConnectionState.CONNECTING || connectionState==ConnectionState.VERIFYING_DATAPATH) {
                 Spacer(Modifier.height(NL.space8))
                 ExitMap(null,settings.reducedMotion,true)
+                Spacer(Modifier.height(NL.space12))
                 ProgressPanel(isFa,activeProfile?.let { describeRoute(it).summary() } ?: "NightLine",settings.reducedMotion)
             }
             if (connected) {
@@ -254,12 +255,13 @@ internal fun HomeScreen(
             notice?.let { SignalNote(it) { notice=null } }
             if (lastError != null && connectionState == ConnectionState.ERROR) {
                 Spacer(modifier = Modifier.height(NL.space8))
-                Text(
-                    lastError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center
-                )
+                Surface(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.errorContainer) {
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Text(L(isFa,"اتصال برقرار نشد","Connection failed")+" · "+activeProfile?.preferredEngine?.displayName.orEmpty(),
+                            style=MaterialTheme.typography.titleSmall)
+                        Text(lastError,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
 
@@ -389,6 +391,9 @@ internal fun HomeScreen(
                     }
             }
         }
+        if(!active && allProfiles.isNotEmpty() && smartState is SmartState.Idle) {
+            EasySetup(store,allProfiles,isFa) { delayBusy=it }
+        }
         if (!active && allProfiles.isEmpty()) {
             SectionLabel(L(isFa, "روش‌های اتصال", "Connection methods"))
             val choices = listOf(
@@ -444,6 +449,7 @@ internal fun HomeScreen(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     OutlinedButton(
+                        enabled=!delayBusy,
                         onClick = { scope.launch { runSmartCheck() } },
                         modifier = Modifier.heightIn(min = NL.touch)
                     ) {

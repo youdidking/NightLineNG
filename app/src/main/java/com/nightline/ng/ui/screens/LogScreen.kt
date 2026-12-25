@@ -164,7 +164,13 @@ internal fun LogScreen(
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(visible) { entry ->
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = NL.space8)) {
+                    androidx.compose.material3.Surface(modifier=Modifier.fillMaxWidth().padding(vertical=NL.space4),
+                        shape=MaterialTheme.shapes.medium,color=when(entry.level) {
+                            "ERROR" -> MaterialTheme.colorScheme.errorContainer.copy(.46f)
+                            "WARN","WARNING" -> LocalStatusColors.current.warning.copy(.12f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(.5f)
+                        }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(NL.space12),verticalArrangement=Arrangement.spacedBy(NL.space8)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
                             Text(
                                 if (entry.timestamp.length >= 19) entry.timestamp.substring(5, 19)
@@ -196,7 +202,7 @@ internal fun LogScreen(
                             )
                         }
                     }
-                    HorizontalDivider()
+                    }
                 }
             }
         }

@@ -124,8 +124,10 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
                 ChoiceChips(listOf("auto" to "Auto","only" to "Relays","off" to "BridgeDB"),relay) { relay=it }
             }
             if(expanded && ps && transport in setOf("auto","cdn")) {
+                SectionLabel(L(fa,"پیشنهادهای CDN · نیازمند تست","CDN candidates · untested"))
+                CdnCatalog(fa,custom) { custom=it }
                 ToolField("CDN IPv4",custom.cdnIp) { custom=custom.copy(cdnIp=it.trim()) }
-                if(custom.cdnIp.isNotBlank()) ToolField("CDN SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
+                if(custom.cdnIp.isNotBlank() || custom.cdnGroup.isNotEmpty()) ToolField("CDN SNI",custom.sni) { custom=custom.copy(sni=it.trim()) }
             }
             if(expanded && warp) {
                 Text(L(fa,"روش انتخاب مسیر","Route selection"))
@@ -197,7 +199,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
                     noise=if(transport=="h2") "auto" else custom.noise,
                     fragmentSize=if(transport=="h2" && fragment) custom.fragmentSize.ifEmpty { "16-32" } else "",
                     fragmentDelay=if(transport=="h2" && fragment) custom.fragmentDelay.ifEmpty { "2-10" } else "")
-                ps && transport in setOf("auto","cdn") && custom.cdnIp.isNotBlank() -> custom
+                ps && transport in setOf("auto","cdn") && (custom.cdnIp.isNotBlank() || custom.cdnGroup.isNotEmpty()) -> custom
                 !ps && bridges!="never" -> custom.copy(bridges=custom.bridges.trim())
                 else -> RouteOptions()
             }.takeUnless { it==RouteOptions() }
@@ -207,7 +209,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
             }
             val old=store.profiles.value.firstOrNull { it.rawConfig==raw && it.routeOptions==extraOptions }
             val id=old?.id ?: UUID.randomUUID().toString()
-            if(old==null) store.addProfile(ProfileConfig(id,mode.uppercase()+" · "+region.ifBlank { "Auto" }+" · "+(if(mode=="tor") bridges else transport).uppercase(),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
+            if(old==null) store.addProfile(ProfileConfig(id,mode.uppercase()+(extraOptions?.cdnGroup?.takeIf { it.isNotEmpty() }?.let { " · "+it } ?: "")+" · "+region.ifBlank { "Auto" }+" · "+(if(mode=="tor") bridges else transport).uppercase(),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")

@@ -2,7 +2,6 @@ package com.nightline.ng.engines.api
 
 data class PublicRoute(val provider:String,val region:String,val patient:Boolean,val transport:String="auto",val servicePort:Int?=null) {
     val name get()=when(provider) {
-        "opera" -> "Opera"
         "veepn" -> "VeePN"
         "riseup" -> "Riseup"
         else -> "VPN Gate"
@@ -21,7 +20,7 @@ data class PublicRoute(val provider:String,val region:String,val patient:Boolean
         }
     }
     companion object {
-        private val pattern=Regex("public://(opera|veepn|vpngate|riseup)/(auto|[a-zA-Z0-9][a-zA-Z0-9_-]{0,31})/(fast|wait)")
+        private val pattern=Regex("public://(veepn|vpngate|riseup)/(auto|[a-zA-Z0-9][a-zA-Z0-9_-]{0,31})/(fast|wait)")
         fun parse(raw:String):PublicRoute? {
             val fields=raw.split('/')
             if(fields.size !in setOf(5,7)) return null
@@ -32,7 +31,6 @@ data class PublicRoute(val provider:String,val region:String,val patient:Boolean
             val port=fields.getOrNull(6)?.takeUnless { it=="auto" }?.let {
                 it.toIntOrNull()?.takeIf { n -> n in 1..65535 && n.toString()==it } ?: return null
             }
-            if(provider=="opera" && code !in setOf("auto","EU","AM","AS")) return null
             if(provider in setOf("vpngate","riseup") && (speed!="fast" || code!="auto" && code !in java.util.Locale.getISOCountries())) return null
             return PublicRoute(provider,if(code=="auto") "" else code,speed=="wait",method,port)
         }

@@ -106,14 +106,16 @@ object FirefoxCore {
             throw Failure("Local service unavailable")
         } catch(t:Throwable) { shutdown();throw t }
     }
-    data class Account(val id:String,val email:String,val active:Boolean,val ready:Boolean,val remaining:Long)
+    data class Account(val id:String,val email:String,val active:Boolean,val ready:Boolean,val remaining:Long,val limit:Long=0,val unlimited:Boolean=false)
     private fun accounts():List<Account> {
         val rows=call("accounts").optJSONArray("accounts") ?: return emptyList()
         return List(rows.length()) { index ->
             val row=rows.getJSONObject(index)
+            val usage=row.optJSONObject("usage")
+            val limit=usage?.optLong("limit_bytes",0L) ?: 0L
             Account(row.getString("id"),row.optString("email",row.optString("name")),row.optBoolean("active"),
                 row.optString("status")=="ready" || (row.optBoolean("active") && row.optString("status").isBlank()),
-                row.optJSONObject("usage")?.optLong("remaining_bytes",-1L) ?: -1L)
+                usage?.optLong("remaining_bytes",if(limit>0) 0L else -1L) ?: -1L,limit,usage?.optBoolean("unlimited")==true)
         }
     }
     private fun key(id:String):String {

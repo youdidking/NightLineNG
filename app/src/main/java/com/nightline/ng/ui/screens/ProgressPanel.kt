@@ -12,8 +12,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ProgressPanel(fa:Boolean,engine:String,reduced:Boolean) {
     val step by LinkProgress.state.collectAsStateWithLifecycle()
-    var seconds by remember(step) { mutableIntStateOf(0) }
-    LaunchedEffect(step) {
+    var seconds by remember(step.recovering) { mutableIntStateOf(0) }
+    LaunchedEffect(step.recovering) {
         while(true) { delay(1000); seconds++ }
     }
     val label=when {
@@ -32,8 +32,21 @@ internal fun ProgressPanel(fa:Boolean,engine:String,reduced:Boolean) {
                 Text("≈ ${step.percent}%",style=MaterialTheme.typography.titleSmall)
             }
             LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
-            Text(label+" · ${seconds}s"+if(seconds>=20) L(fa," · هنوز پاسخی نرسیده"," · Still waiting") else "",
-                style=MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                val labels=listOf(L(fa,"تنظیم","Setup"),L(fa,"هسته","Core"),L(fa,"تونل","Tunnel"),L(fa,"شبکه","Network"))
+                listOf(0,18,75,90).forEachIndexed { i,threshold ->
+                    val lit=step.percent>=threshold
+                    val target=if(lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                    val color by androidx.compose.animation.animateColorAsState(target,
+                        animationSpec=androidx.compose.animation.core.tween(if(reduced) 0 else 380),label="phase")
+                    Surface(Modifier.weight(1f),shape=MaterialTheme.shapes.small,color=color,
+                        contentColor=if(lit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
+                        Text(labels[i],Modifier.padding(vertical=6.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center,
+                            style=MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            Text(label+" · "+seconds+"s",style=MaterialTheme.typography.bodySmall)
         }
     }
 }

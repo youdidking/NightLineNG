@@ -24,7 +24,6 @@ internal fun PublicNetworks(store:NightLineStore,fa:Boolean) {
     var refresh by remember(provider) { mutableStateOf(0) }
     var message by remember(provider,code,patient) { mutableStateOf("") }
     LaunchedEffect(provider,refresh) {
-        if(refresh==0) return@LaunchedEffect
         loading=true
         try {
             regions=PublicLocations.load(context,provider)
@@ -34,16 +33,13 @@ internal fun PublicNetworks(store:NightLineStore,fa:Boolean) {
         } finally { loading=false }
     }
     NLCard(title=L(fa,"انتخاب سرویس","Choose a service")) {
-        ChoiceChips(listOf("riseup" to "Riseup","vpngate" to "VPN Gate","opera" to "Opera","veepn" to "VeePN"),provider) { provider=it }
-        if(provider!="opera") {
-            TextButton(enabled=!loading,onClick={refresh++}) { Text(L(fa,"دریافت مناطق سرویس","Load service locations")) }
-            if(loading) LinearProgressIndicator()
-        }
+        ChoiceChips(listOf("riseup" to "Riseup","vpngate" to "VPN Gate","veepn" to "VeePN"),provider) { provider=it }
+
+        TextButton(enabled=!loading,onClick={refresh++}) { Text(L(fa,"دریافت مناطق سرویس","Load service locations")) }
+        if(loading) LinearProgressIndicator()
         when(provider) {
             "vpngate","riseup" -> if(regions.isNotEmpty()) CountryMenu(fa,code,regions.map { it.first }) { code=it }
                 else Text(L(fa,"انتخاب خودکار کشور","Automatic location"))
-            "opera" -> ChoiceChips(listOf("" to L(fa,"خودکار","Auto"),"EU" to L(fa,"اروپا","Europe"),
-                "AS" to L(fa,"آسیا","Asia"),"AM" to L(fa,"آمریکا","Americas")),code) { code=it }
             else -> if(regions.isNotEmpty()) {
                 var show by remember { mutableStateOf(false) }
                 OutlinedButton(onClick={show=true}) { Text(regions.find { it.first==code }?.second ?: L(fa,"خودکار","Auto")) }
@@ -54,7 +50,7 @@ internal fun PublicNetworks(store:NightLineStore,fa:Boolean) {
                 }
             } else ToolField(L(fa,"کد منطقهٔ سرویس (اختیاری)","Service region code (optional)"),code) { code=it.trim().take(32) }
         }
-        if(provider in setOf("opera","veepn")) SettingSwitch(title=L(fa,"انتظار برای سرور آزاد","Wait for a free server"),checked=patient,onCheckedChange={patient=it})
+        if(provider=="veepn") SettingSwitch(title=L(fa,"انتظار برای سرور آزاد","Wait for a free server"),checked=patient,onCheckedChange={patient=it})
         Text(L(fa,"سرورهای عمومی می‌توانند نشانی شما و مقصدها را ببینند. برای کار حساس از آن‌ها استفاده نکنید. سرویس‌های پروکسی هنگام اتصال حساب مهمان می‌سازند.",
             "Public servers can see your IP and destinations. Avoid sensitive traffic. Proxy services create a guest identity when connecting."))
         if(provider in setOf("riseup","vpngate")) {

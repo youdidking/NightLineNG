@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 data class RouteOptions(
     val scan:String="auto", val family:String="auto", val noise:String="auto",
     val peer:String="", val sni:String="", val fragmentSize:String="", val fragmentDelay:String="",
-    val bridges:String="", val cdnIp:String="", val quick:Boolean=true, val bridgeSource:String=""
+    val bridges:String="", val cdnIp:String="", val quick:Boolean=true, val bridgeSource:String="",val cdnGroup:String=""
 ) {
     companion object {
         val transports=setOf("obfs4","webtunnel","snowflake","meek_lite","obfs3","scramblesuit")
@@ -20,6 +20,8 @@ data class RouteOptions(
             val numbers=text.split('-').map { it.toInt() }
             return numbers.all { it in bounds } && numbers.first()<=numbers.last()
         }
+        require(cdnGroup.isEmpty() || (mode=="psiphon" && transport in setOf("auto","cdn") &&
+            cdnGroup in setOf("LegacyAndroidOverride","Curated","Bunny","Akamai","Fastly","Cloudflare","CloudFront","Vercel","GitHub","Google")))
         require(sni.isEmpty() || host(sni))
         require(bridgeSource.isEmpty() || (mode=="tor" && preference!="never" && bridgeSource in transports && bridges.isEmpty()))
         if(mode=="tor") {
@@ -36,7 +38,11 @@ data class RouteOptions(
                 }
             }
         } else if(mode=="psiphon") {
-            if(cdnIp.isNotEmpty()) {
+            if(cdnGroup.isNotEmpty()) {
+                require(cdnIp.isEmpty() || (cdnIp.substringBefore('/').split('.').let { parts ->
+                    parts.size==4 && parts.all { (it.toIntOrNull() ?: -1) in 0..255 && it.toInt().toString()==it }
+                } && ('/' !in cdnIp || (cdnIp.substringAfter('/').toIntOrNull() ?: -1) in 1..32)))
+            } else if(cdnIp.isNotEmpty()) {
                 require(transport!="direct" && ProfileOptionRules.isValidAetherEndpoint("$cdnIp:443") && ':' !in cdnIp)
                 addAll(listOf("--psiphon-cdn-ips",cdnIp))
                 if(sni.isNotEmpty()) addAll(listOf("--psiphon-cdn-sni",sni))

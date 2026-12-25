@@ -33,7 +33,7 @@ class ConnectionOptionsTest {
         assertTrue(health.observe(-1,true,123_000L))
     }
     @Test fun publicRoutesAreBoundToLoopback() {
-        for(raw in listOf("public://opera/EU/wait","public://veepn/auto/fast","public://vpngate/JP/fast")) {
+        for(raw in listOf("public://veepn/auto/wait","public://veepn/auto/fast","public://vpngate/JP/fast")) {
             val route=requireNotNull(PublicRoute.parse(raw))
             assertEquals(raw,route.uri)
             val args=route.args(10808,"state",10900)

@@ -105,7 +105,9 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
             if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             rows.forEach { row ->
                 val title=(if(row.active) "✓ " else "")+row.email+
-                    (if(!row.ready) L(fa," · ورود مجدد"," · Sign in again") else if(row.remaining>=0) " · "+(row.remaining/1048576)+" MB" else "")
+                    (if(!row.ready) L(fa," · ورود مجدد"," · Sign in again") else if(row.unlimited) L(fa," · نامحدود"," · Unlimited") else if(row.limit<=0 && row.remaining>=0) " · "+(row.remaining/1048576)+" MB" else "")
+                Surface(color=if(row.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
                 TextButton(enabled=!loading && row.ready && !row.active,onClick={
                     loading=true
                     scope.launch {
@@ -114,8 +116,12 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                         finally { loading=false }
                     }
                 }) { Text(title) }
+                if(row.limit>0L && row.remaining>=0L) {
+                    LinearProgressIndicator(progress={ (row.remaining.toFloat()/row.limit).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+                    Text("${row.remaining/1048576} / ${row.limit/1048576} MB",style=MaterialTheme.typography.labelSmall)
+                }
                 TextButton(enabled=!loading,onClick={remove=row}) { Text(L(fa,"حذف از دستگاه","Remove from device")) }
-            }
+            } } }
             if(problem) Text(L(fa,"دریافت اطلاعات کامل نشد. شبکه را بررسی کنید.","Could not fetch all details. Check the network."))
             Row {
                 OutlinedButton(onClick={accounts=true},enabled=!loading) { Text(L(fa,"ورود با Mozilla","Mozilla sign-in")) }
@@ -227,41 +233,60 @@ private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
     var answer by remember { mutableStateOf("") }
     var session by remember { mutableStateOf("") }
     var step by remember { mutableStateOf("") }
+    var stamp by remember { mutableStateOf("") }
     var captcha by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var problemCode by remember { mutableStateOf("") }
     fun submit() {
         if(busy) return
         busy=true
         failed=false
+        problemCode=""
         scope.launch {
             try {
+                val answering=session.isNotEmpty()
                 var result=if(session.isEmpty()) FirefoxCore.login(ctx,email.trim(),password)
                     else FirefoxCore.step(ctx,session,if(step=="need_email_link") "continue" else answer.trim())
                 password=""
                 answer=""
                 session=result.getString("id")
-                withTimeout(90000) {
-                    while(result.optString("step")=="working") {
+                // The POST may return the same snapshot until the core consumes the answer.
+                withTimeout(120000) {
+                    while(result.optString("step")=="working" ||
+                        (answering && result.optString("updated")==stamp && result.optString("step")==step)) {
                         delay(650)
                         result=FirefoxCore.step(ctx,session)
                     }
                 }
+                stamp=result.optString("updated")
                 step=result.getString("step")
                 captcha=result.optString("captcha")
-                failed=result.optString("error_code").isNotBlank()
+                problemCode=result.optString("error_code")
+                failed=problemCode.isNotBlank() || result.optString("error").isNotBlank()
                 when(step) {
-                    "done" -> { session="";close() }
+                    "done" -> {
+                        val added=result.getString("account_id")
+                        val account=FirefoxCore.list(ctx).firstOrNull { it.id==added }
+                        require(account!=null && account.ready)
+                        if(!account.active) require(FirefoxCore.activate(ctx,added).any { it.id==added && it.active })
+                        session=""
+                        close()
+                    }
                     "need_email_link","need_captcha","need_email_code","need_totp","need_unblock_code" -> Unit
                     else -> { failed=true;session="";step="" }
                 }
             } catch(t:TimeoutCancellationException) {
+                problemCode="timed_out"
                 failed=true
                 runCatching { if(session.isNotEmpty()) FirefoxCore.cancel(ctx,session) }
                 session="";step=""
             } catch(c:CancellationException) { throw c } catch(e:Exception) {
                 failed=true
-                if(step.isEmpty()) session=""
+                runCatching { if(session.isNotEmpty()) FirefoxCore.cancel(ctx,session) }
+                session=""
+                step=""
+                captcha=""
             } finally { password="";busy=false }
         }
     }
@@ -272,7 +297,14 @@ private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
     }
     AlertDialog(onDismissRequest=close,properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         title={Text("Firefox VPN")},text={
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                val phase=when(step) { "need_captcha" -> 2; "" -> 1; else -> 3 }
+                LinearProgressIndicator(progress={phase/4f},modifier=Modifier.fillMaxWidth())
+                Text(when(phase) {
+                    1 -> L(fa,"حساب Mozilla","Mozilla account")
+                    2 -> L(fa,"تأیید تصویر","Image verification")
+                    else -> L(fa,"تأیید حساب","Account verification")
+                },style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
                 if(session.isEmpty()) {
                     Text(L(fa,"هستهٔ محلی ورود به Mozilla را انجام می‌دهد و اطلاعات حساب را روی دستگاه نگه می‌دارد.",
                         "The local core signs in to Mozilla and stores account data on this device."))
@@ -291,7 +323,8 @@ private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
                                 android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
                             }.getOrNull()
                         }
-                        if(bmp!=null) androidx.compose.foundation.Image(bmp,"CAPTCHA",Modifier.fillMaxWidth().heightIn(max=130.dp))
+                        if(bmp!=null) androidx.compose.foundation.Image(bmp,"CAPTCHA",Modifier.fillMaxWidth().heightIn(max=150.dp))
+                        else Text(L(fa,"تصویر بارگذاری نشد. ورود را دوباره شروع کنید.","Image unavailable. Restart sign-in."),color=MaterialTheme.colorScheme.error)
                     }
                     val prompt=when(step) {
                         "need_totp" -> L(fa,"کد برنامهٔ تأیید","Authenticator code")
@@ -301,8 +334,22 @@ private fun FirefoxAccounts(fa:Boolean,close:()->Unit) {
                     }
                     OutlinedTextField(answer,{answer=it},singleLine=true,enabled=!busy,label={Text(prompt)})
                 }
-                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(failed) Text(L(fa,"ورود تأیید نشد. اطلاعات و شبکه را بررسی کنید.","Sign-in not confirmed. Check details and network."))
+                if(busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(L(fa,"منتظر تأیید Mozilla…","Waiting for Mozilla…"),style=MaterialTheme.typography.labelMedium)
+                }
+                if(failed) Surface(shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.errorContainer) {
+                    Text(when(problemCode) {
+                        "wrong_password","no_account" -> L(fa,"ایمیل یا رمز عبور نادرست است.","Check email and password.")
+                        "no_password" -> L(fa,"حساب به رمز Mozilla نیاز دارد.","A Mozilla password is required.")
+                        "too_many_codes","too_many_attempts" -> L(fa,"محدودیت تلاش ورود. بعداً تلاش کنید.","Sign-in rate limited. Try later.")
+                        "wrong_code","wrong_totp","unblock_code_rejected" -> L(fa,"آخرین کد تأیید را وارد کنید.","Enter the latest verification code.")
+                        "blocked","token_blocked" -> L(fa,"Mozilla تأیید امنیتی را نپذیرفت. بعداً دوباره وارد شوید.","Mozilla declined verification. Retry later.")
+                        "timed_out" -> L(fa,"زمان تأیید تمام شد. دوباره وارد شوید.","Verification expired. Sign in again.")
+                        "dns","network" -> L(fa,"ارتباط با Mozilla برقرار نشد.","Unable to reach Mozilla.")
+                        else -> L(fa,"ورود تأیید نشد. فهرست حساب‌ها را تازه کنید.","Sign-in not confirmed. Refresh your accounts.")
+                    },Modifier.padding(12.dp))
+                }
             }
         },confirmButton={
             TextButton(enabled=!busy && (if(session.isEmpty()) email.isNotBlank() && password.isNotEmpty() else step=="need_email_link" || answer.isNotBlank()),

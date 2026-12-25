@@ -43,7 +43,10 @@ internal class PsiphonEngineAdapter(private val context: Context) : VpnEngine {
             if (host === this) PsiphonRegions.remember(context, profileId, regions)
         }
         private fun update(value: ConnectionState) {
-            if (host === this) status.value = value
+            if (host === this) {
+                if(status.value!=value) LogBus.log("Psiphon", "Tunnel · "+value.name,if(value==ConnectionState.ERROR) "ERROR" else "INFO")
+                status.value=value
+            }
         }
         override fun onConnected() = update(ConnectionState.CONNECTED)
         override fun onConnecting() = update(ConnectionState.CONNECTING)

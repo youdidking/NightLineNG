@@ -99,3 +99,8 @@ previous ARM packages. Rule updates are pinned in tools/rules.json. See tools/pr
 [OnionHop](https://github.com/center2055/OnionHop) · [InviZible Pro](https://github.com/gedsh/InviZible) · [Orbot](https://github.com/guardianproject/orbot-android) · [Hiddify](https://github.com/hiddify/hiddify-app) · [v2rayNG](https://github.com/2dust/v2rayNG) · [Bridge Android](https://github.com/m4hdisa/Bridge-Android) · [شیر و خورشید](https://github.com/shirokhorshid/shirokhorshid-android) · [PattNG](https://github.com/patterniha/PattNG) · [Aether](https://github.com/QW-AI-Code/Aether) · [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) · [Concord](https://github.com/concord-net/concord) · [FlClash](https://github.com/concord-net/FlClash/releases/tag/v0.9.7) · [Arman VPN](https://github.com/armanlife/arman-vpn-client) · [ZedSecure](https://github.com/CluvexStudio/ZedSecure) · [WhiteVPN](https://github.com/WhiteDNS/WhiteVPN) · [WarpScout](https://github.com/kos19191/warp-scout-src) · [Mirrly](https://github.com/joycecurcirt539-dot/Mirrly-TG-Proxy)
 
 GitHub mark via [Simple Icons](https://simpleicons.org/). GitHub is a trademark of GitHub, Inc.
+
+### CDN and network identification
+
+* [Shir o Khorshid tunnel core](https://github.com/shirokhorshid/psiphon-tunnel-core/blob/520f37c980df6909830ad541b42c305e648ed60d/psiphon/frontedMeekCDNScanBuiltIn.go) provides the bundled candidate data and grouping. The snapshot lists its upstream sources. Candidate membership does not imply current reachability.
+* Network icons identify their respective operators. Irancell uses its public website icon. MCI and RighTel use site icons for mci.ir and rightel.ir retrieved via the Google favicon service. Trademarks remain with their owners.

@@ -20,7 +20,7 @@ private fun idle()=NightLineVpnService.serviceState.value in setOf(ConnectionSta
 
 @Composable
 internal fun DpiTrial(store:NightLineStore,node:ProfileConfig,manager:MultiCoreEngineManager,fa:Boolean) {
-    if(!node.supportsDpi || node.preferredEngine !in setOf(EngineType.XRAY,EngineType.SINGBOX) ||
+    if(!node.supportsDpi || node.preferredEngine !in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.PUBLIC) ||
         isUntestableRawJson(node) || store.profiles.value.any { it.chainProfileId==node.id }) return
     key(node.id,node.rawConfig,node.dpiRoute) {
         val scope=rememberCoroutineScope()
@@ -45,14 +45,14 @@ internal fun DpiTrial(store:NightLineStore,node:ProfileConfig,manager:MultiCoreE
                             report="${i+1}/${methods.size} · ${method.choice}"
                             val port=withContext(Dispatchers.IO) { findFreeTestPort(opts.socksPort) } ?: continue
                             val sample=node.copy(dpiRoute=method.uri)
-                            val ms=withContext(Dispatchers.IO) { manager.testProfile(sample,opts,port) { local ->
+                            val ms=withContext(Dispatchers.IO) { withTimeoutOrNull(22000L) { manager.testProfile(sample,opts,port) { local ->
                                 val first=TunnelProbe.socks204Delay(local,opts.realDelayUrl,3500L)
                                 if(first<=0) -1 else {
                                     currentCoroutineContext().ensureActive()
                                     val second=TunnelProbe.socks204Delay(local,opts.realDelayUrl,3500L)
                                     if(second>0) (first+second)/2 else -1
                                 }
-                            } }
+                            } } ?: -1 }
                             if(ms>0) ranked.add(method to ms)
                         }
                         ensureActive()

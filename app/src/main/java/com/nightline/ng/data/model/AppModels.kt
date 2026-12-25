@@ -78,6 +78,7 @@ data class AppSettings(
     val reducedMotion: Boolean = false,
     val autoFallback: Boolean = false,
     val smartAutoCheck: Boolean = false,
+    val autoSourceLookup:Boolean=true,
     val onlineCountryLookup: Boolean = false,
     val masqueTransport: String = "H3",
     val masqueSni: String = "",

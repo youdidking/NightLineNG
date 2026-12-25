@@ -504,14 +504,14 @@ object ConfigCompiler {
         val rules = ArrayList<String>()
         val irDomain = if (hasGeoData) """["geosite:ir","regexp:.*\\.ir${'$'}"]"""
         else """["regexp:.*\\.ir${'$'}"]"""
+        if (hasGeoData) {
+            if (opts.blockAds) {
+                rules.add("""{"type":"field","outboundTag":"block","domain":["geosite:category-ads-all","geosite:malware","geosite:phishing","geosite:cryptominers"]}""")
+                rules.add("""{"type":"field","outboundTag":"block","ip":["geoip:malware","geoip:phishing"]}""")
+            }
+        }
         when (opts.routingPreset) {
             "IRAN_DIRECT" -> {
-                if (hasGeoData) {
-                    if (opts.blockAds) {
-                        rules.add("""{"type":"field","outboundTag":"block","domain":["geosite:category-ads-all","geosite:malware","geosite:phishing","geosite:cryptominers"]}""")
-                        rules.add("""{"type":"field","outboundTag":"block","ip":["geoip:malware","geoip:phishing"]}""")
-                    }
-                }
                 rules.add("""{"type":"field","outboundTag":"direct","domain":$irDomain}""")
                 if (hasGeoData) rules.add("""{"type":"field","outboundTag":"direct","ip":["geoip:ir"]}""")
             }
@@ -1008,7 +1008,7 @@ object ConfigCompiler {
             else -> null
         }
         val ruleSets = ArrayList<String>()
-        if (opts.routingPreset == "IRAN_DIRECT" && opts.blockAds && rulesDir.isNotBlank()) {
+        if (opts.blockAds && rulesDir.isNotBlank()) {
             // The rest of the Iran rule-set example, each file only if present.
             val securityTags = ArrayList<String>()
             for (tag in listOf(

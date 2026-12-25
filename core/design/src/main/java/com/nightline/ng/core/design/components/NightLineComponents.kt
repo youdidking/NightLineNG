@@ -1,5 +1,6 @@
 package com.nightline.ng.core.design.components
 
+import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +49,9 @@ fun NLCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+    val border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+        MaterialTheme.colorScheme.primary.copy(.35f), MaterialTheme.colorScheme.outline.copy(.12f),
+        MaterialTheme.colorScheme.tertiary.copy(.20f))))
     val cardModifier = if (LocalReducedMotion.current) modifier else modifier.animateContentSize(tween(NL.animState))
     val shape = RoundedCornerShape(NL.cardRadius)
     if (onClick != null) {
@@ -81,7 +84,9 @@ private fun NLCardInner(
     subtitle: String?,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier = Modifier.padding(horizontal=NL.space16, vertical=NL.space12)) {
+    Column(modifier = Modifier.background(Brush.verticalGradient(listOf(
+        MaterialTheme.colorScheme.primary.copy(.065f),androidx.compose.ui.graphics.Color.Transparent)))
+        .padding(horizontal=NL.space16, vertical=NL.space12),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if (title != null) {
             Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -90,8 +95,8 @@ private fun NLCardInner(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 3,
+                softWrap = true,
                 overflow = TextOverflow.Ellipsis
             )
             }
@@ -101,8 +106,8 @@ private fun NLCardInner(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 3,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis
                 )
             }

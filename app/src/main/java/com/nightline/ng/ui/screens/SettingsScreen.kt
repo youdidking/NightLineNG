@@ -218,7 +218,7 @@ private fun SettingsIndex(
             SettingsPage.WIREGUARD to "INI · AmneziaWG",
             SettingsPage.FIREFOX to L(isFa,"حساب‌ها و موقعیت‌ها","Accounts and locations"),
             SettingsPage.VEC to L(isFa,"روش‌های اتصال TCP","TCP connection methods"),
-            SettingsPage.PUBLIC to "Riseup · Opera · VeePN · VPN Gate",
+            SettingsPage.PUBLIC to "Riseup · VeePN · VPN Gate",
             SettingsPage.GROUPS to null,
         ),
         L(isFa,"ابزارها و عیب‌یابی","Tools and diagnostics") to listOf(
@@ -711,7 +711,8 @@ private fun RoutingSettings(store: NightLineStore, settings: AppSettings) {
             onCheckedChange = { value -> store.updateSettings { it.copy(bypassLan = value) } }
         )
         SettingSwitch(
-            title = L(isFa, "مسدودسازی تبلیغات", "Block ads"),
+            title = L(isFa, "محافظ تبلیغات و دامنه‌های مخرب", "Ad and threat protection"),
+            subtitle=L(isFa,"برای برنامه‌های داخل VPN یا متصل به پروکسی. پس از تغییر دوباره وصل شوید.","Applies to routed apps or proxy clients. Reconnect after changing."),
             checked = settings.blockAds,
             onCheckedChange = { value -> store.updateSettings { it.copy(blockAds = value) } }
         )

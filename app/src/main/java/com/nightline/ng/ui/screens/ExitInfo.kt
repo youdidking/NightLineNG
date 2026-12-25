@@ -26,7 +26,8 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     }
     val ctx=androidx.compose.ui.platform.LocalContext.current.applicationContext
     val physical=physicalNetwork(fa)
-    var request by remember(physical) { mutableIntStateOf(0) }
+    var request by remember(physical,settings.autoSourceLookup) { mutableIntStateOf(if(settings.autoSourceLookup) 1 else 0) }
+    var revealed by remember(physical,request) { mutableStateOf(false) }
     var origin by remember(physical,request) { mutableStateOf<SourceAddress?>(null) }
     var pending by remember(physical,request) { mutableStateOf(request>0) }
     LaunchedEffect(physical,request) {
@@ -59,12 +60,13 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
         Spacer(Modifier.height(NL.space8))
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             CountryBadge(origin?.location?.countryCode ?: "--")
+            NetworkBadge(physical?.carrier.orEmpty(),origin?.provider.orEmpty())
             Column(Modifier.weight(1f)) {
-                Text(listOfNotNull(L(fa,"IP مبدأ","Source IP"),physical?.medium,physical?.carrier,origin?.provider)
+                Text(listOfNotNull(L(fa,"IP مبدأ","Source IP"),physical?.medium)
                     .filter { it.isNotBlank() }.distinct().joinToString(" · "),style=MaterialTheme.typography.titleSmall)
                 val result=origin
                 if(result!=null) {
-                    Text(result.location.address,style=MonoStyle.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Ltr),
+                    Text(if(revealed) result.location.address else "••• · ••• · ••• · •••",style=MonoStyle.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Ltr),
                         color=MaterialTheme.colorScheme.secondary)
                     Text(Locale("",result.location.countryCode).getDisplayCountry(if(fa) Locale("fa") else Locale.ENGLISH))
                 } else Text(when {
@@ -74,10 +76,13 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
                     else -> L(fa,"استعلام مستقیم، IP واقعی را به سرویس مکان‌یابی می‌فرستد.","Direct lookup discloses your public IP to a location service.")
                 },style=MaterialTheme.typography.bodySmall)
             }
-            if(physical!=null) TextButton(enabled=!pending,onClick={ request=if(origin!=null) 0 else request+1 }) {
-                Text(if(origin!=null) L(fa,"پنهان","Hide") else L(fa,"بررسی","Check"))
+            if(physical!=null) TextButton(enabled=!pending,onClick={ if(origin==null) request++ else revealed=!revealed }) {
+                Text(if(revealed) L(fa,"پنهان","Hide") else if(origin==null) L(fa,"بررسی","Check") else L(fa,"نمایش","Show"))
             }
         }
+        SettingSwitch(title=L(fa,"استعلام خودکار مبدأ","Auto-check source IP"),
+            subtitle=L(fa,"سرویس مکان‌یابی IP واقعی شما را می‌بیند.","The location service sees your real IP."),
+            checked=settings.autoSourceLookup,onCheckedChange={ enabledNow -> store.updateSettings { it.copy(autoSourceLookup=enabledNow) } })
         HorizontalDivider()
         Spacer(Modifier.height(NL.space8))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

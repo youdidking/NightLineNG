@@ -11,6 +11,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.nightline.ng.data.network.NodeAnalyzer
 import com.nightline.ng.data.parser.UniversalConfigParser
+import com.nightline.ng.data.parser.portableLink
+import com.nightline.ng.engines.manager.SingleOutbound
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.*
 import com.nightline.ng.engines.manager.ConfigCompiler
@@ -21,7 +25,18 @@ import kotlinx.coroutines.*
 internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()->Unit) {
     var name by remember { mutableStateOf(p.name) }
     var group by remember { mutableStateOf(p.group) }
-    var raw by remember { mutableStateOf(p.rawConfig) }
+    val outbound=p.rawConfig.startsWith("nlo://")
+    val original=remember(p) {
+        when {
+            outbound -> runCatching { SingleOutbound.decode(p.rawConfig).toString() }.getOrDefault(p.rawConfig)
+            p.wireGuard!=null -> p.portableLink() ?: p.rawConfig
+            else -> p.rawConfig
+        }
+    }
+    var raw by remember { mutableStateOf(original) }
+    val form=remember(p) { if(p.preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX) && original.length<=65536) runCatching { ConfigFields(original) }.getOrNull() else null }
+    val edits=remember(p) { mutableStateMapOf<Int,String>() }
+    var structured by remember(p) { mutableStateOf(form!=null) }
     var reveal by remember { mutableStateOf(false) }
     var engine by remember { mutableStateOf(p.preferredEngine) }
     var reset by remember { mutableStateOf(false) }
@@ -29,8 +44,8 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
     var saving by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     val cores=listOf(EngineType.XRAY,EngineType.SINGBOX)
-    val editable=p.preferredEngine in cores && p.rawConfig!="nightline:dns" && p.wireGuard==null &&
-        !p.rawConfig.startsWith("nl") && p.rawConfig.length<=65536
+    val editable=p.preferredEngine in cores && p.rawConfig!="nightline:dns" && (p.wireGuard==null || original.startsWith("wireguard://")) &&
+        (!p.rawConfig.startsWith("nl") || outbound) && original.length<=65536
     val changeCore=editable && p.rawConfig.substringBefore("://").lowercase() in
         setOf("vless","vmess","ss","trojan","socks","socks5","http")
     val endpoint=remember(p) { runCatching { NodeAnalyzer.extractHostPort(p) }.getOrNull() }
@@ -63,9 +78,16 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
                     ChoiceChips(listOf("auto" to "Auto","h1" to "HTTP/1.1","h2" to "HTTP/2","h3" to "HTTP/3"),method) { method=it }
                 }
                 if(editable) {
+                    Text(L(fa,"فیلد اختیاری را برای حذف خالی کنید. برای تغییر ساختار از نمای خام استفاده کنید.",
+                        "Clear an optional field to remove it. Use the raw view for structural changes."),style=MaterialTheme.typography.bodySmall)
                     TextButton(onClick={reveal=!reveal}) { Text(if(reveal) L(fa,"پنهان کردن","Hide")
                         else L(fa,"ویرایش کانفیگ حاوی اطلاعات محرمانه","Edit sensitive configuration")) }
-                    if(reveal) OutlinedTextField(raw,{if(it.length<=65536) raw=it},maxLines=7,label={Text("URI / JSON")})
+                    if(reveal && form!=null) {
+                        ChoiceChips(listOf("parts" to L(fa,"فیلدها","Fields"),"raw" to "URI / JSON"),
+                            if(structured) "parts" else "raw",enabled=edits.isEmpty() && raw==original) { structured=it=="parts" }
+                    }
+                    if(reveal && structured && form!=null) ConfigForm(form,edits,fa)
+                    if(reveal && !structured) OutlinedTextField(raw,{if(it.length<=65536) raw=it},maxLines=7,label={Text("URI / JSON")})
                 }
                 if(p.lastTestedMillis!=null || p.lastPingMs!=null) FilterChip(selected=reset,onClick={reset=!reset},
                     label={Text(L(fa,"پاک کردن آمار تست","Reset test history"))})
@@ -75,7 +97,9 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
             }
         },confirmButton={Button(enabled=!saving && name.isNotBlank() && group.isNotBlank(),onClick={
             saving=true
-            val updated=if(fox!=null) fox.copy(choice=if(region.length==2) region.uppercase() else region.lowercase(),mode=method).uri else raw.trim()
+            val draft=runCatching { if(structured && form!=null) form.build(edits.toMap()) else raw }.getOrNull()
+            if(draft==null || draft.length>65536) { saving=false;failed=true;return@Button }
+            val updated=if(fox!=null) fox.copy(choice=if(region.length==2) region.uppercase() else region.lowercase(),mode=method).uri else draft.trim()
             val selectedMethod=method
             val chosen=engine
             val proposed=p.copy(name=name.trim(),group=group.trim())
@@ -87,7 +111,15 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
                         if(fox!=null) {
                             require(ExtraRoute.parse(updated)!=null && (selectedMethod!="h3" || (p.chainProfileId==null && p.dpiRoute==null)))
                             next=next.copy(rawConfig=updated)
-                        } else if(editable && updated!=p.rawConfig) {
+                        } else if(editable && updated!=original && outbound) {
+                            val obj=Json.parseToJsonElement(updated).jsonObject
+                            require(SingleOutbound.engine(obj)==p.preferredEngine)
+                            next=next.copy(rawConfig=SingleOutbound.encode(obj),countryCode=null)
+                        } else if(editable && updated!=original && p.wireGuard!=null) {
+                            val parsed=UniversalConfigParser.parsePayload(updated,next.group).single()
+                            require(parsed.wireGuard!=null && parsed.kind==p.kind && parsed.preferredEngine==p.preferredEngine)
+                            next=next.copy(rawConfig=parsed.rawConfig,wireGuard=parsed.wireGuard,countryCode=null)
+                        } else if(editable && updated!=original) {
                             val parsed=UniversalConfigParser.parsePayload(updated,next.group).single()
                             require(parsed.preferredEngine in cores && parsed.kind==p.kind && parsed.wireGuard==null)
                             if(p.rawConfig.trimStart().startsWith("{")) {
@@ -100,7 +132,7 @@ internal fun NodeEditor(p:ProfileConfig,store:NightLineStore,fa:Boolean,close:()
                             next=next.copy(rawConfig=parsed.rawConfig,countryCode=null)
                         }
                         if(changeCore) next=next.copy(preferredEngine=chosen)
-                        if(clear || next.rawConfig!=p.rawConfig || next.preferredEngine!=p.preferredEngine) {
+                        if(clear || next.wireGuard!=p.wireGuard || next.rawConfig!=p.rawConfig || next.preferredEngine!=p.preferredEngine) {
                             if(editable) ConfigCompiler.compile(next,next.preferredEngine,chainSocksPort=if(next.chainProfileId!=null || next.dpiRoute!=null) 29000 else null)
                             next=next.copy(lastPingMs=null,lastTestedMillis=null,lastTestType=null,successCount=0,failureCount=0)
                         }

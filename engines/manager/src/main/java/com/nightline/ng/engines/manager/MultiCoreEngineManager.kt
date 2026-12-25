@@ -65,7 +65,7 @@ class MultiCoreEngineManager(context: Context) {
             ProfileConfig("dpi-"+profile.id,"TCP",preferredEngine=EngineType.VEC,rawConfig=uri)
         } ?: chainProfile
         val routed=profile.preferredEngine !in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.AMNEZIAWG) &&
-            (options.routingPreset!="ALL_PROXY" || options.customDirect.isNotBlank() ||
+            (options.blockAds || options.routingPreset!="ALL_PROXY" || options.customDirect.isNotBlank() ||
                 options.customProxy.isNotBlank() || options.customBlock.isNotBlank())
         val result=if(!routed) startSessionInternal(profile,options,socksPort,entry) else {
             // Keep the advertised port stable and put the native network behind the policy listener.
@@ -74,7 +74,7 @@ class MultiCoreEngineManager(context: Context) {
                     java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
                 }.take(12).first { it in 1024..65520 && kotlin.math.abs(it-socksPort)>12 }
             }
-            val inner=options.copy(socksPort=internalPort,routingPreset="ALL_PROXY",customProxy="",customBlock="",customDirect="")
+            val inner=options.copy(socksPort=internalPort,blockAds=false,routingPreset="ALL_PROXY",customProxy="",customBlock="",customDirect="")
             val network=startSessionInternal(profile,inner,internalPort,entry)
             network.getOrThrow()
             val router=ProcessEngineAdapter(appContext,EngineType.XRAY,"policy")
@@ -246,7 +246,9 @@ class MultiCoreEngineManager(context: Context) {
         port: Int,
         probe: suspend (Int) -> Int
     ): Int {
-        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT,EngineType.PUBLIC,EngineType.VEC,EngineType.FIREFOX)) return -1
+        if (profile.preferredEngine==EngineType.PUBLIC &&
+            (profile.dpiRoute==null || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly!=true)) return -1
+        if (profile.preferredEngine in setOf(EngineType.PSIPHON,EngineType.PATT,EngineType.VEC,EngineType.FIREFOX)) return -1
         if (profile.kind == ProfileKind.AMNEZIAWG ||
             profile.preferredEngine == EngineType.AMNEZIAWG ||
             profile.kind == ProfileKind.TOR || profile.kind == ProfileKind.AETHER ||

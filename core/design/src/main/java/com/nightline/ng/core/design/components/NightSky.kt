@@ -72,7 +72,7 @@ fun NightSky(
     val reveal = animateFloatAsState(if (active) 1f else 0f,
         tween(if (reducedMotion) 0 else 850), label = "horizon")
     // Reserve room for the label independently of the circular scene.
-    val height = 220.dp
+    val height = 236.dp
     val stars = remember {
         val rng = kotlin.random.Random(17)
         List(54) { Triple(rng.nextFloat(), rng.nextFloat() * .69f, rng.nextFloat()) }
@@ -160,6 +160,12 @@ fun NightSky(
             val origin = Offset(size.width / 2, size.height / 2 - 20.dp.toPx())
             val r = radius.toPx()
             val angle = orbit.value
+            if(busy && !reducedMotion) {
+                val phase=((angle%360f+360f)%360f)/360f
+                drawCircle(tint.copy(.38f*(1f-phase)),r*(1.03f+.42f*phase),origin,style=Stroke(2.dp.toPx()))
+                drawArc(tint.copy(.56f),-angle,42f,false,origin-Offset(r,r)*1.16f,
+                    Size(2.32f*r,2.32f*r),style=Stroke(1.6.dp.toPx(),cap=StrokeCap.Round))
+            }
             drawArc(tint, angle - 62, 62f, false, origin - Offset(r, r), Size(2*r, 2*r),
                 style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             val rad = angle * PI / 180
@@ -178,6 +184,8 @@ fun NightSky(
                         listOf(lerp(lerp(ink,tint,.24f),lerp(tint,Color.White,.64f),reveal.value),
                             lerp(ink,tint,.055f+.945f*reveal.value),lerp(ink,tint,.8f*reveal.value))
                     ))
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(.21f),Color.Transparent),
+                        center=Offset(size.width*.32f,size.height*.12f),radius=size.width*.67f))
                     drawCircle(tint.copy(.85f), size.minDimension / 2 - 1.dp.toPx(),
                         style = Stroke(1.6.dp.toPx()))
                 }
@@ -186,7 +194,8 @@ fun NightSky(
             }
         }
         Text(action, color = Color.White, style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 15.dp)
+            maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start=14.dp,end=14.dp,bottom=12.dp)
                 .clearAndSetSemantics { })
     }
 }

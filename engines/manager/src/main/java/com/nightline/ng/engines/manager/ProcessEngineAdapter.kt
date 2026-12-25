@@ -370,7 +370,7 @@ class ProcessEngineAdapter(
                 if (low) pb.environment()["GOMEMLIMIT"] = "96MiB"
             }
 
-            if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig)
+            if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig,route=profile.routeOptions)
             if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
             if(type==EngineType.PUBLIC) {
                 val route=requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig))
@@ -404,7 +404,23 @@ class ProcessEngineAdapter(
                                 }
                                 return@forEach
                             }
-                            if(type==EngineType.PATT && line.contains("psiphon is ready",true)) coreReady=true
+                            if(type==EngineType.PATT && activeProcess===proc && profile.rawConfig.startsWith("patt://psiphon/")) {
+                                val event=when {
+                                    line.contains("psiphon is ready",true) -> { coreReady=true; "Tunnel ready" }
+                                    line.contains("cdn fronting scan active",true) -> "CDN · starting"
+                                    line.contains("cdn fronting scan progress",true) -> {
+                                        val n=Regex("""(?:attempts|tried): *([0-9]{1,8})""",RegexOption.IGNORE_CASE)
+                                            .find(line)?.groupValues?.get(1)
+                                        "CDN · in progress"+(n?.let { " · $it" } ?: "")
+                                    }
+                                    line.contains("cdn fronting scan exhausted",true) -> "CDN · no route found"
+                                    line.contains("cdn fronting scan found",true) -> "CDN · route found"
+                                    line.contains("tunnel connected via Conduit",true) -> "Conduit · connected"
+                                    line.contains("tunnel connected (protocol:",true) -> "Tunnel connected"
+                                    else -> null
+                                }
+                                if(event!=null) LogBus.log("Psiphon",event,if(event.endsWith("no route found")) "WARN" else "INFO")
+                            }
                             if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
                             if(type==EngineType.TOR && instanceTag=="main" && activeProcess===proc) com.nightline.ng.engines.api.LinkProgress.bootstrap(line)
                             if (type == EngineType.TOR && line.contains("Bootstrapped 100%")) coreReady = true
