@@ -31,13 +31,14 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
     var origin by remember(physical,request) { mutableStateOf<SourceAddress?>(null) }
     var pending by remember(physical,request) { mutableStateOf(request>0) }
     LaunchedEffect(physical,request) {
+        if(physical==null) pending=false
         if(request>0 && physical!=null) {
             origin=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lookupSource(ctx,physical,fa) }
             pending=false
         }
     }
-    var once by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
+    var once by remember(physical,port,settings.onlineCountryLookup) { mutableStateOf(false) }
+    var refresh by remember(physical,port) { mutableIntStateOf(0) }
     val enabled = settings.onlineCountryLookup || once
     var location by remember(physical, port, enabled, refresh) { mutableStateOf<NodeAnalyzer.ExitLocation?>(null) }
     var loading by remember(physical, port, enabled, refresh) { mutableStateOf(enabled) }
@@ -110,13 +111,11 @@ internal fun ExitInfo(store: NightLineStore, settings: AppSettings, port: Int, d
                 TextButton(onClick = { once = true }) { Text(L(fa, "نمایش", "Show")) }
             }
         }
-        if (enabled) {
-            SettingSwitch(title = L(fa, "بررسی خودکار IP خروجی", "Auto-check exit IP"),
+        SettingSwitch(title = L(fa, "بررسی خودکار IP خروجی", "Auto-check exit IP"),
                 checked = settings.onlineCountryLookup,
                 onCheckedChange = { value ->
                     if (!value) once = false
                     store.updateSettings { it.copy(onlineCountryLookup = value) }
                 })
-        }
     }
 }

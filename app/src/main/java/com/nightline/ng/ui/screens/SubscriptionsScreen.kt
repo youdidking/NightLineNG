@@ -66,6 +66,14 @@ fun SubscriptionsScreen(
     var url by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    fun sync(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { action() } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { status=L(isFa,"به‌روزرسانی انجام نشد. اتصال و آدرس اشتراک را بررسی کنید.",
+                "Refresh failed. Check connectivity and the subscription URL.") } finally { busy=false }
+        }
+    }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var editId by remember { mutableStateOf<String?>(null) }
 
@@ -91,10 +99,8 @@ fun SubscriptionsScreen(
                         L(isFa, "به‌روزرسانی موعدرسیده‌ها", "Refresh due"),
                         enabled = !busy && subscriptions.isNotEmpty()
                     ) {
-                        busy = true
-                        scope.launch {
+                        sync {
                             val results = store.refreshDueSubscriptions()
-                            busy = false
                             status = if (results.isEmpty()) {
                                 L(isFa, "اشتراک موعدرسیده‌ای نیست.", "No subscription is due.")
                             } else {
@@ -164,10 +170,8 @@ fun SubscriptionsScreen(
                             IconButton(
                                 enabled = !busy,
                                 onClick = {
-                                    busy = true
-                                    scope.launch {
+                                    sync {
                                         status = store.refreshSubscription(sub.id)
-                                        busy = false
                                     }
                                 }
                             ) {
@@ -286,10 +290,8 @@ fun SubscriptionsScreen(
                         showAdd = false
                         name = ""
                         url = ""
-                        busy = true
-                        scope.launch {
+                        sync {
                             status = store.addAndSyncSubscription(enteredName, enteredUrl)
-                            busy = false
                         }
                     }
                 ) { Text(L(isFa, "ذخیره و همگام‌سازی", "Add and sync")) }
@@ -310,10 +312,8 @@ fun SubscriptionsScreen(
             onSaved = { refresh ->
                 editId = null
                 if (refresh) {
-                    busy = true
-                    scope.launch {
+                    sync {
                         status = store.refreshSubscription(editing.id)
-                        busy = false
                     }
                 } else {
                     status = L(isFa, "اشتراک ذخیره شد.", "Subscription saved.")

@@ -352,7 +352,7 @@ internal fun HomeScreen(
                                     NightLineVpnService.serviceState.value!=connectionState ||
                                     generation!=NightLineVpnService.recoveryCount.value) return@launch
                                 realDelayMs=measured
-                                if (connected && measured <= 0 &&
+                                if (connected && measured <= 0 && opts.smartRouteRecovery &&
                                     com.nightline.ng.engines.manager.RouteRecovery.applies(activeProfile,opts)) {
                                     NightLineVpnService.requestPathCheck()
                                 }

@@ -1,5 +1,6 @@
 package com.nightline.ng.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -132,10 +133,15 @@ internal fun SettingSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val reduced = com.nightline.ng.core.design.theme.LocalReducedMotion.current
+    val fill = androidx.compose.animation.animateColorAsState(
+        if(checked) MaterialTheme.colorScheme.primary.copy(alpha=.085f) else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec=androidx.compose.animation.core.tween(if(reduced) 0 else 160),label="option")
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = NL.touch)
+            .background(fill.value, MaterialTheme.shapes.medium)
             .toggleable(value=checked,role=androidx.compose.ui.semantics.Role.Switch,onValueChange=onCheckedChange)
-            .padding(vertical = NL.space4),
+            .padding(horizontal=NL.space8,vertical=NL.space4),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {

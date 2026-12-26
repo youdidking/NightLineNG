@@ -33,7 +33,6 @@ class NightLineAppVpnService : NightLineVpnService() {
         val guard=android.os.Build.VERSION.SDK_INT>=29 && isLockdownEnabled
         if(guard) {
             check(!proxy) { "Android lockdown requires VPN mode" }
-            options=options.copy(reconnectOnChange=true,monitorTunnel=true)
         }
         if (intent == null) check(!proxy) { "Always-on needs VPN mode." }
         else {

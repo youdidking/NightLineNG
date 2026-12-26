@@ -1,5 +1,6 @@
 package com.nightline.ng.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.selectable
@@ -87,6 +88,12 @@ internal fun SettingsScreen(
 ) {
     val isFa = settings.isPersian
     val page=initialPage
+    val entrance = androidx.compose.runtime.remember(page,settings.reducedMotion) {
+        androidx.compose.animation.core.Animatable(if(settings.reducedMotion) 1f else 0f)
+    }
+    androidx.compose.runtime.LaunchedEffect(entrance) {
+        if (!settings.reducedMotion) entrance.animateTo(1f,androidx.compose.animation.core.tween(220))
+    }
     val rootScroll=rememberScrollState()
     val subScroll=androidx.compose.runtime.key(page) { rememberScrollState() }
 
@@ -119,7 +126,10 @@ internal fun SettingsScreen(
     BackHandler(enabled = page != SettingsPage.ROOT) { onPage(SettingsPage.ROOT) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(NL.pagePadding),
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            alpha = .6f + .4f * entrance.value
+            translationY = (1f-entrance.value) * 12f * density
+        }.padding(NL.pagePadding),
         verticalArrangement = Arrangement.spacedBy(NL.space12)
     ) {
         if (page == SettingsPage.ROOT) {
@@ -330,6 +340,14 @@ private fun ConnectionSettings(store: NightLineStore, settings: AppSettings) {
         SettingSwitch(title = L(isFa, "اتصال دوباره با تغییر شبکه در هسته‌های پروکسی", "Reconnect proxy cores on network change"),
             checked = settings.reconnectOnChange,
             onCheckedChange = { value -> store.updateSettings { it.copy(reconnectOnChange = value) } })
+        SettingSwitch(
+            title=L(isFa,"آزمون و بازیابی هوشمند همین نود","Test and recover this node"),
+            checked=settings.smartRouteRecovery,
+            onCheckedChange={ value -> store.updateSettings { it.copy(smartRouteRecovery=value) } })
+        if (settings.smartRouteRecovery) Text(L(isFa,
+            "در Xray و sing-box هنگام اتصال، پاسخ HTTP بررسی می‌شود. در صورت خطا، روش‌های جایگزین همین نود امتحان می‌شوند.",
+            "Check HTTP on Xray and sing-box startup and try compatible alternatives for this session on failure."),
+            style=MaterialTheme.typography.bodySmall)
         SettingSwitch(title=L(isFa,"بررسی و بازیابی خودکار تونل","Monitor and recover tunnel"),
             checked=settings.monitorTunnel,
             onCheckedChange={ value -> store.updateSettings { it.copy(monitorTunnel=value) } })

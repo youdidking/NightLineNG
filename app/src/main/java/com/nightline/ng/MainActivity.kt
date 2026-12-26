@@ -1,5 +1,8 @@
 package com.nightline.ng
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
@@ -12,7 +15,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.size
@@ -206,6 +208,9 @@ private fun NightLineApp(
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+    androidx.compose.runtime.LaunchedEffect(currentRoute,settingsPage) { appMessage=null }
     val isFa = settings.isPersian
 
     /**
@@ -226,7 +231,7 @@ private fun NightLineApp(
     }
 
     val statusText = when (connState) {
-        ConnectionState.CONNECTED -> if (isFa) "متصل" else "Connected"
+        ConnectionState.CONNECTED -> if (isFa) "فعال" else "Active"
         ConnectionState.CONNECTING -> if (isFa) "در حال اتصال" else "Connecting"
         ConnectionState.VERIFYING_DATAPATH -> if (isFa) "در حال اتصال" else "Connecting"
         ConnectionState.STOPPING -> if (isFa) "در حال توقف" else "Stopping"
@@ -305,7 +310,16 @@ private fun NightLineApp(
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = null) },
+                        icon = {
+                            val lift = androidx.compose.animation.core.animateFloatAsState(
+                                if (currentRoute == tab.route) 1f else 0f,
+                                animationSpec=tween(if (settings.reducedMotion) 0 else 190),label="tab")
+                            Icon(tab.icon, contentDescription=null,modifier=Modifier.graphicsLayer {
+                                scaleX=1f+lift.value*.09f
+                                scaleY=scaleX
+                                translationY= -lift.value*density
+                            })
+                        },
                         label = {
                             Text(
                                 text = if (isFa) tab.labelFa else tab.labelEn,
@@ -333,18 +347,8 @@ private fun NightLineApp(
                     )
                 }
             }
-            if (appMessage != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = appMessage!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(horizontal = NL.pagePadding, vertical = NL.space8)
-                    )
-                }
+            appMessage?.let { message ->
+                com.nightline.ng.ui.screens.SignalNote(message) { appMessage=null }
             }
             NavHost(
                 navController = navController,
@@ -352,16 +356,21 @@ private fun NightLineApp(
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
                     if (settings.reducedMotion) EnterTransition.None
-                    else fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.985f)
+                    else {
+                        val forward = MainTab.entries.indexOfFirst { it.route==targetState.destination.route } >
+                            MainTab.entries.indexOfFirst { it.route==initialState.destination.route }
+                        val sign = if (forward) direction else -direction
+                        fadeIn(tween(195)) + slideInHorizontally(tween(240)) { sign * it / 9 }
+                    }
                 },
                 exitTransition = {
                     if (settings.reducedMotion) ExitTransition.None else fadeOut(tween(160))
                 },
                 popEnterTransition = {
-                    if (settings.reducedMotion) EnterTransition.None else fadeIn(tween(220))
+                    if (settings.reducedMotion) EnterTransition.None else fadeIn(tween(190)) + slideInHorizontally(tween(215)) { -direction * it / 11 }
                 },
                 popExitTransition = {
-                    if (settings.reducedMotion) ExitTransition.None else fadeOut(tween(160))
+                    if (settings.reducedMotion) ExitTransition.None else fadeOut(tween(145)) + slideOutHorizontally(tween(170)) { direction * it / 10 }
                 }
             ) {
                 composable(MainTab.HOME.route) {

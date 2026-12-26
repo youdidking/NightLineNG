@@ -390,7 +390,7 @@ abstract class NightLineVpnService : VpnService() {
         gen: Int, mode: String, profile: ProfileConfig, options: RuntimeOptions, chain: ProfileConfig?
     ): RuntimeOptions {
         val fa = persianNotification()
-        val verify = RouteRecovery.applies(profile, options)
+        val verify = options.smartRouteRecovery && RouteRecovery.applies(profile, options)
         fun report(text: String) {
             ensureCurrent(gen)
             _routeNotice.value = text
@@ -456,13 +456,17 @@ abstract class NightLineVpnService : VpnService() {
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
-        val tcpOnly = profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC) || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
+        // Without SOCKS UDP or core DNS interception, let HEV map names to
+        // SOCKS domains. Raw JSON owns its inbound settings.
+        val mapNames = profile.preferredEngine == EngineType.XRAY && !requested.enableUdp &&
+            !requested.enableDnsHijack && !profile.rawConfig.trimStart().startsWith("{")
+        val tcpOnly = mapNames || profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC) || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
         val useTun2Socks = requested.tunBridge == "TUN2SOCKS" && File(applicationInfo.nativeLibraryDir,"libnightline-tun2socks.so").isFile
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
             // DNS would simply die. Refused, not silently switched.
             throw SessionFailure(
-                "This profile needs the hev bridge (mapdns). The SOCKS listener is TCP only and tun2socks " +
+                "This profile needs the HEV bridge (mapdns) while SOCKS UDP is disabled. tun2socks " +
                     "cannot resolve DNS through it. Pick hev in Connection settings."
             )
         }
@@ -902,7 +906,8 @@ abstract class NightLineVpnService : VpnService() {
                 }
             }
             "DENY" -> {
-                runCatching { builder.addDisallowedApplication(packageName) }
+                if (runCatching { builder.addDisallowedApplication(packageName) }.isFailure)
+                    return "Could not exclude the core process from its own VPN."
                 var added = 0
                 for (pkg in packages) {
                     if (runCatching { builder.addDisallowedApplication(pkg) }.isSuccess) added++
@@ -912,7 +917,8 @@ abstract class NightLineVpnService : VpnService() {
                 null
             }
             "OFF" -> {
-                runCatching { builder.addDisallowedApplication(packageName) }
+                if (runCatching { builder.addDisallowedApplication(packageName) }.isFailure)
+                    return "Could not exclude the core process from its own VPN."
                 null
             }
             else -> "Unknown per-app mode '${options.perAppMode}'."
@@ -938,7 +944,7 @@ abstract class NightLineVpnService : VpnService() {
         watchdogJob = serviceScope.launch {
             val changes = com.nightline.ng.engines.api.NetworkChange()
             var runningOptions = options
-            val recoverable = RouteRecovery.applies(profile, options)
+            val recoverable = options.smartRouteRecovery && RouteRecovery.applies(profile, options)
             var checkingManual = false
             val monitor=options.monitorTunnel && profile.rawConfig!="nightline:dns"
             val health=com.nightline.ng.engines.api.PathHealth()
@@ -955,7 +961,16 @@ abstract class NightLineVpnService : VpnService() {
                         caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 }
             }.getOrNull()
-            changes.accept(upstream())
+            var underlying: Long? = null
+            fun trackNetwork(): Long? {
+                val handle = upstream()
+                if (mode == MODE_VPN && options.reconnectOnChange && handle != underlying) {
+                    val networks = handle?.let { arrayOf(android.net.Network.fromNetworkHandle(it)) }
+                    if (runCatching { setUnderlyingNetworks(networks) }.getOrDefault(false)) underlying = handle
+                }
+                return handle
+            }
+            changes.accept(trackNetwork())
             while (isActive && gen == generation.get() &&
                 _serviceState.value == ConnectionState.CONNECTED
             ) {
@@ -975,7 +990,7 @@ abstract class NightLineVpnService : VpnService() {
                     requestFailure(gen, mode, "The tun2socks bridge stopped; the session was ended instead of left connected over a dead tunnel.")
                     break
                 }
-                val handover = options.reconnectOnChange && changes.accept(upstream())
+                val handover = options.reconnectOnChange && changes.accept(trackNetwork())
                 if (!handover && engineManager.isSessionAlive()) {
                     if (recoverable && manualCheck.getAndSet(false)) {
                         checkingManual = true
@@ -1028,13 +1043,13 @@ abstract class NightLineVpnService : VpnService() {
                     LinkProgress.reached(18)
                     _serviceState.value = ConnectionState.VERIFYING_DATAPATH
                     var ok = false
-                    val limit = if (RouteRecovery.applies(profile,options)) 1 else 5
+                    val limit = if (recoverable) 1 else 5
                     for (attempt in 1..limit) {
                         if (gen != generation.get()) break
                         LogBus.log("VpnService", "[$mode #$gen] core recovery attempt $attempt of $limit.", "ERROR")
                         delay(1000L * attempt)
                         val result = runCatching {
-                            if (RouteRecovery.applies(profile,options)) {
+                            if (recoverable) {
                                 runningOptions = verifiedStart(gen,mode,profile,runningOptions,chainProfile)
                                 Result.success(profile.preferredEngine)
                             } else engineManager.startSession(profile, options, options.socksPort, chainProfile)

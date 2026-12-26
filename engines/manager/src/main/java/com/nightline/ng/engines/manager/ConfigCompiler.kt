@@ -606,6 +606,14 @@ object ConfigCompiler {
     private fun noiseMask(opts: RuntimeOptions): String =
         """{"type":"noise","settings":{"reset":"0","noise":[{"rand":${q(range(opts.noiseLength, "10-20"))},"delay":${q(range(opts.noiseDelay, "10-16"))}}]}}"""
 
+    private fun wsPathWithoutEarlyData(path: String): String {
+        if ('?' !in path) return path
+        val args = path.substringAfter('?').split('&')
+        if (args.none { it.startsWith("ed=") }) return path
+        val rest = args.filterNot { it.startsWith("ed=") }.joinToString("&")
+        return path.substringBefore('?').ifEmpty { "/" } + if (rest.isEmpty()) "" else "?$rest"
+    }
+
     private fun xrayStreamSettings(
         rawNetwork: String,
         security: String,
@@ -671,7 +679,7 @@ object ConfigCompiler {
                 val paths = path.split(",").map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("/") }
                 """"tcpSettings":{"header":{"type":"http","request":{"version":"1.1","method":"GET","path":${arr(paths)},"headers":{"Host":${arr(hosts)},"User-Agent":["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36"],"Accept-Encoding":["gzip, deflate"],"Connection":["keep-alive"],"Pragma":"no-cache"}}}}"""
             }
-            "ws" -> """"wsSettings":{"path":${q(path)},"host":${q(headerHost)}}"""
+            "ws" -> """"wsSettings":{"path":${q(if (opts.wsNoEarlyData) wsPathWithoutEarlyData(path) else path)},"host":${q(headerHost)}}"""
             "httpupgrade" ->
                 """"httpupgradeSettings":{"path":${q(path)},"host":${q(headerHost)}}"""
             "xhttp" -> """"xhttpSettings":{${fields(
@@ -1118,7 +1126,7 @@ object ConfigCompiler {
     }
 
     /** ws/grpc transports; anything else sing-box does not name the same way is left plain. */
-    private fun singBoxTransportField(query: Map<String, String>, sni: String): String {
+    private fun singBoxTransportField(query: Map<String, String>, sni: String, opts: RuntimeOptions): String {
         val path = query["path"]?.takeIf { it.isNotBlank() } ?: "/"
         val headerHost = query["host"]?.takeIf { it.isNotBlank() } ?: sni
         return when (query["type"]?.lowercase()) {
@@ -1127,11 +1135,9 @@ object ConfigCompiler {
                 // Xray consumes the ed query parameter itself. sing-box needs separate fields.
                 val args = path.substringAfter('?', "").split('&')
                 val embedded = args.firstOrNull { it.startsWith("ed=") }?.substringAfter('=')
-                val size = (embedded ?: query["ed"])?.toIntOrNull()?.takeIf { it >= 0 }
-                val cleanPath = if (embedded == null || size == null) path else {
-                    val rest = args.filterNot { it.startsWith("ed=") }.joinToString("&")
-                    path.substringBefore('?').ifEmpty { "/" } + if (rest.isEmpty()) "" else "?$rest"
-                }
+                val size = if (opts.wsNoEarlyData) 0 else
+                    (embedded ?: query["ed"])?.toIntOrNull()?.takeIf { it >= 0 }
+                val cleanPath = if (size == null) path else wsPathWithoutEarlyData(path)
                 val ed = if (size == null || size == 0) "" else
                     ""","max_early_data":$size,"early_data_header_name":"Sec-WebSocket-Protocol" """
                 """"transport":{"type":"ws","path":${q(cleanPath)},"headers":{"Host":${q(headerHost)}}$ed}"""
@@ -1258,7 +1264,7 @@ object ConfigCompiler {
                         if (flow.isBlank()) "" else """"flow":${q(flow)}""",
                         if (security == "tls" || security == "reality")
                             """"tls":${singBoxTls(query, sni, opts)}""" else "",
-                        singBoxTransportField(query, sni)
+                        singBoxTransportField(query, sni, opts)
                     )}}"""
                 }
                 lower.startsWith("trojan://") -> """{${fields(
@@ -1268,7 +1274,7 @@ object ConfigCompiler {
                     """"server_port":$port""",
                     """"password":${q(userInfo)}""",
                     """"tls":${singBoxTls(query, sni, opts)}""",
-                    singBoxTransportField(query, sni)
+                    singBoxTransportField(query, sni, opts)
                 )}}"""
                 lower.startsWith("socks://") || lower.startsWith("socks5://") ||
                     lower.startsWith("http://") -> """{${fields(
@@ -1335,7 +1341,7 @@ object ConfigCompiler {
             "\"security\":${q(extract("scy").ifBlank { "auto" })}",
             "\"alter_id\":${extract("aid").toIntOrNull()?.coerceIn(0, 65535) ?: 0}",
             if (extract("tls") == "tls") "\"tls\":${singBoxTls(query, sni, opts)}" else "",
-            singBoxTransportField(query, sni)
+            singBoxTransportField(query, sni, opts)
         )}}"""
     }
 

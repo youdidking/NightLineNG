@@ -24,6 +24,7 @@ import kotlinx.coroutines.*
 @Composable
 internal fun SignalNote(text:String,clear:()->Unit) {
     val latest by rememberUpdatedState(clear)
+    val reduced = com.nightline.ng.core.design.theme.LocalReducedMotion.current
     val bad=remember(text) { listOf("نشد","نامعتبر","خطا","ناموفق","failed","invalid","error","unavailable").any { text.contains(it,true) } }
     val palette=MaterialTheme.colorScheme
     val timeout=androidx.compose.ui.platform.LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
@@ -33,10 +34,12 @@ internal fun SignalNote(text:String,clear:()->Unit) {
         show=true
         delay(timeout)
         show=false
-        delay(220)
+        if (!reduced) delay(220)
         latest()
     }
-    AnimatedVisibility(visible=show,enter=fadeIn()+expandVertically(),exit=fadeOut()+shrinkVertically()) {
+    AnimatedVisibility(visible=show,
+        enter=if(reduced) EnterTransition.None else fadeIn()+expandVertically(),
+        exit=if(reduced) ExitTransition.None else fadeOut()+shrinkVertically()) {
         Surface(onClick={latest()},color=if(bad) palette.errorContainer else palette.tertiaryContainer,
             shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {

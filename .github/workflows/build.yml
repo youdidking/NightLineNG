@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       build_mode:
-        description: 'Preview uses verified native inputs and a temporary signing key. Native rebuild uses the existing source pipeline.'
+        description: 'Preview uses verified native inputs and the configured signing key. Native rebuild uses the existing source pipeline.'
         required: true
         default: preview
         type: choice
@@ -24,7 +24,34 @@ permissions:
   contents: read
 
 jobs:
+  signing-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the permanent certificate for main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          CERT: ${{ vars.NIGHTLINE_CERT_SHA256 }}
+          KEYSTORE: ${{ secrets.NIGHTLINE_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.NIGHTLINE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NIGHTLINE_KEY_ALIAS }}
+          KEYPASS: ${{ secrets.NIGHTLINE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CERT" =~ ^[a-fA-F0-9]{64}$ || -z "$KEYSTORE" || -z "$STOREPASS" || -z "$KEY_ALIAS" || -z "$KEYPASS" ]]; then
+            echo "::error::Permanent signing key missing. Run tools/setup_signing.py once on the owner's computer."
+            exit 1
+          fi
+          umask 077
+          file="$RUNNER_TEMP/check.jks"
+          trap 'rm -f -- "$file"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$file"
+          actual=$(keytool -exportcert -keystore "$file" -alias "$KEY_ALIAS" -storepass:env STOREPASS | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "${CERT,,}" ]] || { echo "::error::Signing key changed"; exit 1; }
+      - name: No release credentials for pull requests
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: echo "Debug only"
   concord:
+    needs: signing-check
     name: Concord · ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -76,9 +103,9 @@ jobs:
   preview:
     needs: concord
     name: Manual preview · ARM64 and ARMv7
-    if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'preview'
+    if: github.event_name == 'workflow_dispatch' && inputs.build_mode == 'preview' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     permissions:
       contents: read
     steps:
@@ -108,10 +135,14 @@ jobs:
         id: preview-ndk
         with:
           ndk-version: r27d
-      - name: Android MASQUE
+      - name: Build Android Xray, sing-box and MASQUE
         env:
           ANDROID_NDK_ROOT: ${{ steps.preview-ndk.outputs.ndk-path }}
-        run: bash tools/android_usque.sh
+        run: |
+          set -euo pipefail
+          python3 tools/resolve_cores.py
+          bash tools/android_proxy_cores.sh
+          bash tools/android_usque.sh
       - name: Install standalone Concord
         uses: actions/download-artifact@v4
         with:
@@ -128,22 +159,22 @@ jobs:
               test -s "app/src/main/jniLibs/$abi/$file"
             done
           done
-      - name: Test and sign isolated preview APKs
+      - name: Unit tests
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :engines:manager:testDebugUnitTest
+      - name: Sign isolated preview APKs
         shell: bash
+        env:
+          KS_B64: ${{ secrets.NIGHTLINE_KEYSTORE_BASE64 }}
+          NIGHTLINE_KEYSTORE_PASSWORD: ${{ secrets.NIGHTLINE_KEYSTORE_PASSWORD }}
+          NIGHTLINE_KEY_ALIAS: ${{ secrets.NIGHTLINE_KEY_ALIAS }}
+          NIGHTLINE_KEY_PASSWORD: ${{ secrets.NIGHTLINE_KEY_PASSWORD }}
+          NIGHTLINE_KEYSTORE_PATH: ${{ runner.temp }}/nightline-preview.jks
         run: |
           set -euo pipefail
-          bash ./gradlew --no-daemon :app:testDebugUnitTest :engines:manager:testDebugUnitTest
           umask 077
-          export NIGHTLINE_KEYSTORE_PATH="$RUNNER_TEMP/nightline-preview.p12"
-          export NIGHTLINE_KEY_ALIAS=nightline-preview
-          NIGHTLINE_KEYSTORE_PASSWORD="$(openssl rand -hex 32)"
-          export NIGHTLINE_KEYSTORE_PASSWORD
-          export NIGHTLINE_KEY_PASSWORD="$NIGHTLINE_KEYSTORE_PASSWORD"
-          echo "::add-mask::$NIGHTLINE_KEYSTORE_PASSWORD"
-          keytool -genkeypair -noprompt -keyalg RSA -keysize 3072 -validity 3650 \
-            -dname 'CN=NightLineNG Actions Preview' -storetype PKCS12 \
-            -keystore "$NIGHTLINE_KEYSTORE_PATH" -alias "$NIGHTLINE_KEY_ALIAS" \
-            -storepass:env NIGHTLINE_KEYSTORE_PASSWORD -keypass:env NIGHTLINE_KEY_PASSWORD
+          trap 'rm -f -- "$NIGHTLINE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KS_B64" | base64 -d > "$NIGHTLINE_KEYSTORE_PATH"
+          unset KS_B64
           bash ./gradlew --no-daemon -PnightlinePreview :app:assembleRelease
           if ! python3 -c "import ctypes; ctypes.CDLL('libdeflate.so.0')"; then
             sudo apt-get update -qq
@@ -152,10 +183,13 @@ jobs:
           python3 tools/compact_apk.py app/build/outputs/apk/release/*.apk
 
       - name: Check signatures, ABIs and bundled data
+        env:
+          PINNED_SHA: ${{ vars.NIGHTLINE_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/34.0.0"
+          EXPECTED_CERT="$PINNED_SHA" python3 tools/verify_apk.py --signatures app/build/outputs/apk/release/*.apk
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a; do
             apk="app/build/outputs/apk/release/app-$abi-release.apk"
@@ -166,16 +200,16 @@ jobs:
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
             grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
             grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
-            cp "$apk" "dist/NightLineNG-v1.2.5-preview-$abi.apk"
+            cp "$apk" "dist/NightLineNG-v1.2.6-preview-$abi.apk"
           done
           cd dist
-          sha256sum NightLineNG-v1.2.5-preview-*.apk > SHA256SUMS.txt
+          sha256sum NightLineNG-v1.2.6-preview-*.apk > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Downloadable preview APKs and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: NightLineNG-v1.2.5-preview-ARM-${{ github.run_number }}
+          name: NightLineNG-v1.2.6-preview-ARM-${{ github.run_number }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -345,73 +379,8 @@ jobs:
 
       - name: Build Native Go Cores (arm64-v8a & armeabi-v7a)
         run: |
-          mkdir -p /tmp/cores-src
-
-          # Deliberately NOT switched to GOOS=android/CGO here. Per the
-          # blueprint, the official Android commands do not match this job:
-          # Xray builds Android arm64/amd64 only (no armeabi-v7a), CGO=1, NDK
-          # r28b, API 24; sing-box builds both ABIs but with NDK r28, an API 23
-          # toolchain, its own internal build wrapper and the full
-          # DEFAULT_BUILD_TAGS_OTHERS list; usque is Android arm64 only. This
-          # job has NDK r27d (the one hev's own CI uses) and the app splits both
-          # ABIs, so copying those commands would be an unproven mix, and the
-          # full sing-box tag list (tailscale/usbip/openvpn/openconnect/ikev2/
-          # cloudflared/...) is not what the app uses -- its configs need
-          # quic/wireguard/utls. So the existing GOOS=linux CGO=0 path stays
-          # unchanged in this change rather than guessing an Android mix.
-          # Whether these static executables run correctly on a device (incl.
-          # DNS without /etc/resolv.conf and the TLS certificate pool) is still
-          # unconfirmed and needs a real-device test; an Android/CGO switch
-          # should be its own change, with the matching NDK, once that is known.
-          build_go_core() {
-            local name="$1"
-            local repo="$2"
-            local sha="$3"
-            local pkg="$4"
-            local out_name="$5"
-            local tags="$6"
-
-            echo "=== Building $name ($out_name) at $sha for arm64-v8a & armeabi-v7a ==="
-            # Shallow fetch of the exact blueprint SHA, not a moving branch tip
-            # (sing-box's default branch was 'testing' when it was read).
-            git init -q "/tmp/cores-src/$name"
-            git -C "/tmp/cores-src/$name" remote add origin "$repo"
-            git -C "/tmp/cores-src/$name" fetch -q --depth 1 origin "$sha"
-            git -C "/tmp/cores-src/$name" checkout -q FETCH_HEAD
-            test "$(git -C "/tmp/cores-src/$name" rev-parse HEAD)" = "$sha"
-            pushd "/tmp/cores-src/$name" > /dev/null
-
-            local ldflags="-s -w -buildid= -checklinkname=0"
-            if [ "$name" = "sing-box" ]; then
-              local sb_version
-              sb_version="$(jq -er .singbox.version "$GITHUB_WORKSPACE/app/src/main/assets/cores.json")"
-              ldflags="$ldflags -X github.com/sagernet/sing-box/constant.Version=${sb_version#v}"
-            fi
-            if [ -n "$tags" ]; then
-              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags "$tags" -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/$out_name" "$pkg"
-              CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -tags "$tags" -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a/$out_name" "$pkg"
-            else
-              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/$out_name" "$pkg"
-              CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "$ldflags" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a/$out_name" "$pkg"
-            fi
-            mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/licenses"
-            for lic in LICENSE LICENSE.md COPYING; do
-              if [ -f "$lic" ]; then
-                cp "$lic" "$GITHUB_WORKSPACE/app/src/main/assets/licenses/${name}-LICENSE.txt"
-                break
-              fi
-            done
-            test -s "$GITHUB_WORKSPACE/app/src/main/assets/licenses/${name}-LICENSE.txt" \
-              || { echo "::error::no licence file found for $name at the pinned SHA"; exit 1; }
-            popd > /dev/null
-          }
-
-          # 1. Xray-core
-          build_go_core "xray" "https://github.com/XTLS/Xray-core.git" "$(jq -er .xray.sha app/src/main/assets/cores.json)" "./main" "libxray.so" ""
-
-          # 2. sing-box
-          build_go_core "sing-box" "https://github.com/SagerNet/sing-box.git" "$(jq -er .singbox.sha app/src/main/assets/cores.json)" "./cmd/sing-box" "libsingbox.so" "with_gvisor,with_quic,with_utls,with_wireguard,with_clash_api"
-
+          set -euo pipefail
+          ANDROID_NDK_ROOT="${{ steps.setup-ndk.outputs.ndk-path }}" bash tools/android_proxy_cores.sh
           cd "$GITHUB_WORKSPACE"
           ANDROID_NDK_ROOT="${{ steps.setup-ndk.outputs.ndk-path }}" bash tools/android_usque.sh
 
@@ -776,39 +745,18 @@ jobs:
       - name: Run Unit Tests
         run: gradle :app:testDebugUnitTest :engines:manager:testDebugUnitTest --stacktrace
 
-      # Only main pushes publish. Never persist the fallback key in caches or artifacts.
       - name: Decide signing mode
         id: signing
-        env:
-          KS_B64: ${{ secrets.NIGHTLINE_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.NIGHTLINE_KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.NIGHTLINE_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.NIGHTLINE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          count=0
-          for v in "$KS_B64" "$KS_PASS" "$KS_ALIAS" "$KEY_PASS"; do
-            if [ -n "$v" ]; then count=$((count+1)); fi
-          done
-          if [ "$GITHUB_EVENT_NAME" != push ]; then
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-          elif [ "$count" -eq 0 ]; then
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
             echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "temporary=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::One-time release certificate. Future versions signed differently require a reinstall."
-          elif [ "$count" -eq 4 ]; then
-            umask 077
-            printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/nightline-release.jks"
-            test -s "$RUNNER_TEMP/nightline-release.jks"
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets present: signed release APKs."
           else
-            echo "::error::$count of 4 signing secrets are set; set all four or none (see README)."
-            exit 1
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Split APKs
         env:
+          KS_B64: ${{ steps.signing.outputs.mode == 'release' && secrets.NIGHTLINE_KEYSTORE_BASE64 || '' }}
           NIGHTLINE_KEYSTORE_PATH: ${{ steps.signing.outputs.mode == 'release' && format('{0}/nightline-release.jks', runner.temp) || '' }}
           NIGHTLINE_KEYSTORE_PASSWORD: ${{ secrets.NIGHTLINE_KEYSTORE_PASSWORD }}
           NIGHTLINE_KEY_ALIAS: ${{ secrets.NIGHTLINE_KEY_ALIAS }}
@@ -817,17 +765,10 @@ jobs:
           set -euo pipefail
           if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
             trap 'rm -f -- "$NIGHTLINE_KEYSTORE_PATH"' EXIT
-            if [ "${{ steps.signing.outputs.temporary }}" = true ]; then
-              umask 077
-              export NIGHTLINE_KEY_ALIAS=nightline
-              NIGHTLINE_KEYSTORE_PASSWORD=$(openssl rand -hex 32)
-              export NIGHTLINE_KEYSTORE_PASSWORD
-              export NIGHTLINE_KEY_PASSWORD="$NIGHTLINE_KEYSTORE_PASSWORD"
-              echo "::add-mask::$NIGHTLINE_KEYSTORE_PASSWORD"
-              keytool -genkeypair -noprompt -storetype JKS -keyalg RSA -keysize 3072 -validity 10000 \
-                -dname "CN=NightLineNG" -keystore "$NIGHTLINE_KEYSTORE_PATH" -alias "$NIGHTLINE_KEY_ALIAS" \
-                -storepass:env NIGHTLINE_KEYSTORE_PASSWORD -keypass:env NIGHTLINE_KEY_PASSWORD
-            fi
+            umask 077
+            printf '%s' "$KS_B64" | base64 -d > "$NIGHTLINE_KEYSTORE_PATH"
+            unset KS_B64
+            test -s "$NIGHTLINE_KEYSTORE_PATH"
             gradle :app:assembleRelease --stacktrace
           else
             gradle -PcompactArtifact :app:assembleDebug --stacktrace
@@ -845,6 +786,8 @@ jobs:
         run: python3 tools/verify_apk.py "app/build/outputs/apk/${{ steps.signing.outputs.mode }}/app-armeabi-v7a-${{ steps.signing.outputs.mode }}.apk"
 
       - name: Verify APK signatures and compare signing certificates
+        env:
+          EXPECTED_CERT: ${{ steps.signing.outputs.mode == 'release' && vars.NIGHTLINE_CERT_SHA256 || '' }}
         run: python3 tools/verify_apk.py --signatures app/build/outputs/apk/${{ steps.signing.outputs.mode }}/*.apk
 
       - name: Package APKs & SHA256SUMS
@@ -922,7 +865,7 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-      # A retry must never replace an existing release with a different temporary certificate.
+      # A retry must never replace an existing release with a different certificate.
       - name: Check whether the release tag already exists
         id: release_gate
         if: github.event_name == 'push' && steps.signing.outputs.mode == 'release'
@@ -951,14 +894,14 @@ jobs:
           body: |
             <div dir="rtl">
 
-            ## 🌙 نایت‌لاین ۱٫۲٫۵
+            ## 🌙 نایت‌لاین ۱٫۲٫۶
 
-            - بررسی اتصال و انتخاب روش جایگزین برای همان نود در Xray و sing-box
-            - بهبود پایداری DNS، اتصال WebSocket و آزمون تأخیر HTTP
+            - بهبود اتصال Xray و sing-box و سازگاری با DNS اندروید
+            - بررسی هوشمند نود با انتخاب کاربر
 
             **نصب** · برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را انتخاب کنید. برای به‌روزرسانی مستقیم باید امضای نسخهٔ قبلی و جدید یکسان باشد.
 
-            ${{ steps.signing.outputs.temporary == 'true' && 'این نسخه با کلید یک‌بارمصرف امضا شده است. پیش از حذف نسخهٔ قبلی از تنظیمات خود پشتیبان بگیرید.' || '' }}
+            پیش از مهاجرت از نسخهٔ ۱٫۲٫۵ از نودها و تنظیمات خود پشتیبان بگیرید.
 
             </div>
 

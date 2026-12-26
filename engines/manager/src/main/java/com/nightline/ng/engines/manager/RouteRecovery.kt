@@ -36,16 +36,22 @@ object RouteRecovery {
             if (p.preferredEngine == EngineType.XRAY && (o.enableMux || o.enableFragment || o.enableNoise))
                 choices += Attempt(o.copy(enableMux=false,enableFragment=false,enableNoise=false),"TCP · default")
             val fields = ConfigCompiler.recoveryFields(raw)
+            val transport = (if (scheme=="vmess") fields["net"] else fields["type"]).orEmpty().lowercase()
+            val ed = fields["path"]?.substringAfter('?', "")?.split('&')
+                ?.firstOrNull { it.startsWith("ed=") }?.substringAfter('=')
+            if (!o.wsNoEarlyData && transport in setOf("ws","websocket") &&
+                ((ed ?: fields["ed"])?.toIntOrNull() ?: 0) > 0) {
+                choices += Attempt(o.copy(wsNoEarlyData=true), "WS · Early Data off")
+            }
             val tls = scheme=="trojan" || fields["security"]?.lowercase() in setOf("tls","reality") ||
                 (scheme=="vmess" && fields["tls"]=="tls")
             if (tls) {
                 val current = o.fingerprintOverride.ifBlank { fields["fp"].orEmpty() }
                 val fp = if (current.equals("firefox",true)) "chrome" else "firefox"
                 choices += Attempt(o.copy(fingerprintOverride=fp),"TLS · $fp")
-                val network = (if (scheme=="vmess") fields["net"] else fields["type"]).orEmpty().lowercase()
                 if (p.preferredEngine == EngineType.XRAY && !o.enableFragment &&
                     p.chainProfileId == null && p.dpiRoute == null && fields["fm"].isNullOrBlank() &&
-                    network in setOf("","tcp","raw","ws","websocket","httpupgrade","grpc")) {
+                    transport in setOf("","tcp","raw","ws","websocket","httpupgrade","grpc")) {
                     choices += Attempt(o.copy(enableFragment=true),"TLS · Fragment")
                 }
             }

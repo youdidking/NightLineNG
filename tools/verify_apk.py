@@ -95,6 +95,9 @@ def verify_signatures(files):
         digests = {sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest() for cert in certs}
         require(len(digests) == 1, f'{apk}: expected one signing certificate, got {len(digests)}')
         fingerprints[apk] = digests.pop()
+        expected = os.environ.get("EXPECTED_CERT", "").lower()
+        if expected or Path(apk).parent.name == "release":
+            require(fingerprints[apk] == expected, f"{apk}: signed APK does not match the permanent certificate")
         print(f'{apk}: verified certificate SHA-256 {fingerprints[apk]}')
     require(len(fingerprints) == 2 and len(set(fingerprints.values())) == 1,
             'Expected two different APK files with identical signing certificates')

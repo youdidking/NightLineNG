@@ -39,8 +39,13 @@ class BackendAuditUnitTests {
     fun oldSettingsDecodeWithSafeCoreDefaults() {
         val old = Json { ignoreUnknownKeys = true }
             .decodeFromString<AppSettings>("""{"mtu":1280,"socksPort":65535}""")
-        assertTrue(old.enableSniffing)
-        assertTrue(old.enableDnsHijack)
+        assertFalse(old.enableSniffing)
+        assertFalse(old.enableDnsHijack)
+        assertFalse(old.toRuntimeOptions().smartRouteRecovery)
+        assertFalse(old.blockAds || old.bypassLan || old.enableUdp || old.autoSourceLookup)
+        assertEquals("ALL_PROXY", old.toRuntimeOptions().routingPreset)
+        assertEquals("AsIs", old.toRuntimeOptions().domainStrategy)
+        assertTrue(old.copy(smartRouteRecovery=true).toRuntimeOptions().smartRouteRecovery)
         assertFalse(old.allowInsecure)
         // The HTTP inbound sits one port above SOCKS.
         assertEquals(65534, old.toRuntimeOptions().socksPort)

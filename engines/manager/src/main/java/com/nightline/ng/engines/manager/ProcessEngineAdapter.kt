@@ -378,7 +378,10 @@ class ProcessEngineAdapter(
                 pb.environment()["NL_TRANSPORT"]=route.transport
                 pb.environment()["NL_SERVICE_PORT"]=route.servicePort?.toString().orEmpty()
             }
-            if(type==EngineType.MASQUE || type==EngineType.PUBLIC) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            if (type == EngineType.XRAY || type == EngineType.SINGBOX) {
+                pb.environment()["GODEBUG"] = "netdns=cgo"
+            }
+            if(type in setOf(EngineType.MASQUE,EngineType.PUBLIC,EngineType.XRAY,EngineType.SINGBOX)) pb.environment()["SSL_CERT_DIR"]="/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
             val proc = pb.start()
             activeProcess = proc
 

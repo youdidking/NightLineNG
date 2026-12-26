@@ -23,6 +23,17 @@ class RouteRecoveryTest {
         assertEquals(JsonArray(listOf(JsonPrimitive("http/1.1"))),proxy.getValue("tls").jsonObject["alpn"])
     }
 
+    @Test fun wsRetryDoesNotDropOtherQueryFields() {
+        for (engine in listOf(EngineType.XRAY,EngineType.SINGBOX)) {
+            val profile = node.copy(preferredEngine=engine)
+            val retry = RouteRecovery.candidates(profile,opts).single { it.options.wsNoEarlyData }
+            val output = ConfigCompiler.compile(profile,engine,options=retry.options)
+            assertTrue(output.contains("/ws?x=1"))
+            assertFalse(output.contains("ed=2560") || output.contains("max_early_data"))
+            assertEquals(link,profile.rawConfig)
+        }
+    }
+
     @Test fun xrayKeepsDnsAndBlocksOtherUdp() {
         fun compile(o:RuntimeOptions) = Json.parseToJsonElement(
             ConfigCompiler.compile(node,EngineType.XRAY,options=o)).jsonObject

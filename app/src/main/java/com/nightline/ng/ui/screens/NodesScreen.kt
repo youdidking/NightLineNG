@@ -363,6 +363,10 @@ fun NodesScreen(
                 }
                 withContext(Dispatchers.IO) { store.saveBatch(listOf(p),mapOf(p.id to ms),"HTTP") }
                 banner=if(ms>0) "HTTP 204 · $ms ms" else L(isFa,"پاسخ ۲۰۴ دریافت نشد","No 204 response")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                banner=L(isFa,"آزمون مسیر کامل نشد","Tunnel test interrupted")
             } finally { busy=false }
         }
     }
