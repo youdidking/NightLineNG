@@ -23,6 +23,8 @@ import com.nightline.ng.engines.api.RuntimeOptions
 import com.nightline.ng.engines.api.TrafficStats
 import com.nightline.ng.engines.manager.AmneziaWgUapi
 import com.nightline.ng.engines.manager.MultiCoreEngineManager
+import com.nightline.ng.engines.manager.RouteRecovery
+import com.nightline.ng.engines.manager.TunnelProbe
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -120,6 +122,12 @@ abstract class NightLineVpnService : VpnService() {
         const val EXTRA_ID = "profile_id"
         const val EXTRA_PROXY = "proxy_only"
         const val EXTRA_FRAGMENT = "extra_fragment"
+        private val _routeNotice = MutableStateFlow("")
+        private val manualCheck = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun requestPathCheck() {
+            if (_serviceState.value == ConnectionState.CONNECTED) manualCheck.set(true)
+        }
+        val routeNotice = _routeNotice.asStateFlow()
         private val _runningProfile = MutableStateFlow<ProfileConfig?>(null)
         val runningProfile = _runningProfile.asStateFlow()
         private val _runningPreset=MutableStateFlow<String?>(null)
@@ -300,6 +308,8 @@ abstract class NightLineVpnService : VpnService() {
             }
             _sessionMode.value = mode
             _lastError.value = null
+            _routeNotice.value = ""
+            manualCheck.set(false)
             LinkProgress.begin()
             _serviceState.value = ConnectionState.CONNECTING
 
@@ -376,18 +386,78 @@ abstract class NightLineVpnService : VpnService() {
     }
 
     /** Core first, listener verified, then -- VPN only -- TUN and bridge. */
+    private suspend fun verifiedStart(
+        gen: Int, mode: String, profile: ProfileConfig, options: RuntimeOptions, chain: ProfileConfig?
+    ): RuntimeOptions {
+        val fa = persianNotification()
+        val verify = RouteRecovery.applies(profile, options)
+        fun report(text: String) {
+            ensureCurrent(gen)
+            _routeNotice.value = text
+            stage(gen,mode,text)
+            updateNotification(text)
+        }
+        fun probe(url: String): Int {
+            ensureCurrent(gen)
+            val ms = TunnelProbe.socks204Delay(options.socksPort,url,options.probeMs.coerceIn(2000L,6000L))
+            ensureCurrent(gen)
+            return ms
+        }
+        suspend fun launchCore(o: RuntimeOptions): Throwable? {
+            ensureCurrent(gen)
+            val error = engineManager.startSession(profile,o,o.socksPort,chain).exceptionOrNull()
+            ensureCurrent(gen)
+            if (error is CancellationException) throw error
+            return error
+        }
+        val error = launchCore(options)
+        if (!verify) {
+            if (error != null) throw SessionFailure(error.message ?: "Engine start failed.")
+            return options
+        }
+        if (error == null) {
+            report(if (fa) "بررسی عبور درخواست از نود…" else "Checking HTTP through this node…")
+            for (url in RouteRecovery.targets(options.realDelayUrl)) {
+                val ms = probe(url)
+                if (ms > 0) {
+                    _pathDelay.value = ms
+                    _routeNotice.value = ""
+                    return options
+                }
+            }
+        }
+        val choices = RouteRecovery.candidates(profile,options)
+        var index = 0
+        val winner = RouteRecovery.select(choices, start = { attempt ->
+            index++
+            val label = if (index <= choices.size) "$index/${choices.size}" else "✓"
+            report((if (fa) "اتصال ناموفق · بررسی همین نود " else "Connection failed · testing this node ") +
+                label + " · " + attempt.method)
+            launchCore(attempt.options) == null
+        }, probe = { probe(it) })
+        if (winner == null) {
+            throw SessionFailure(error?.message ?: if (fa)
+                "از این نود پاسخ HTTP 204 نگرفتیم. اتصال تأیید نشد."
+                else "No HTTP 204 through this node. Connection unverified.")
+        }
+        _pathDelay.value = winner.mean
+        report((if (fa) "بازیابی همین نود برای این نشست" else "Recovered this node for this session") +
+            " · " + winner.attempt.method + " · HTTP " + winner.mean + " ms")
+        return winner.attempt.options
+    }
+
     private suspend fun startSocksSession(
         gen: Int,
         mode: String,
         profile: ProfileConfig,
         name: String,
-        options: RuntimeOptions,
+        requested: RuntimeOptions,
         mtu: Int,
         chainProfile: ProfileConfig?
     ) {
         val proxyOnly = mode == MODE_PROXY_ONLY
         val tcpOnly = profile.preferredEngine in setOf(EngineType.FIREFOX,EngineType.VEC) || com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig)?.tcpOnly==true || profile.rawConfig.startsWith("patt://psiphon/") || profile.rawConfig.startsWith("patt://tor/") || profile.preferredEngine == EngineType.TOR || profile.preferredEngine == EngineType.PSIPHON
-        val useTun2Socks = options.tunBridge == "TUN2SOCKS" && File(applicationInfo.nativeLibraryDir,"libnightline-tun2socks.so").isFile
+        val useTun2Socks = requested.tunBridge == "TUN2SOCKS" && File(applicationInfo.nativeLibraryDir,"libnightline-tun2socks.so").isFile
         if (tcpOnly && useTun2Socks && !proxyOnly) {
             // Tor's SOCKS carries no UDP and tun2socks has no mapdns, so
             // DNS would simply die. Refused, not silently switched.
@@ -402,19 +472,12 @@ abstract class NightLineVpnService : VpnService() {
             )
         }
 
-        // 1. The core (and its chain hop), and the local SOCKS5 listener
-        //    only. A listener is not a verified Internet path; the UI says
-        //    so and the 204 test is a separate user action.
         _serviceState.value = ConnectionState.VERIFYING_DATAPATH
         LinkProgress.reached(18)
-        stage(gen, mode, "core: starting ${profile.preferredEngine.displayName} on 127.0.0.1:${options.socksPort}")
-        val engineResult = engineManager.startSession(profile, options, options.socksPort, chainProfile)
-        engineResult.exceptionOrNull()?.let { err ->
-            throw SessionFailure(err.message ?: "Engine start failed.")
-        }
+        stage(gen, mode, "core: starting " + profile.preferredEngine.displayName)
+        val options = verifiedStart(gen,mode,profile,requested,chainProfile)
         ensureCurrent(gen)
         LinkProgress.reached(75)
-        stage(gen, mode, "core: local SOCKS5 listener verified on 127.0.0.1:${options.socksPort}")
 
         if (proxyOnly) {
             // No TUN, no routes: only the loopback ports the core opened.
@@ -874,6 +937,9 @@ abstract class NightLineVpnService : VpnService() {
         watchdogJob?.cancel()
         watchdogJob = serviceScope.launch {
             val changes = com.nightline.ng.engines.api.NetworkChange()
+            var runningOptions = options
+            val recoverable = RouteRecovery.applies(profile, options)
+            var checkingManual = false
             val monitor=options.monitorTunnel && profile.rawConfig!="nightline:dns"
             val health=com.nightline.ng.engines.api.PathHealth()
             var nextProbe=SystemClock.elapsedRealtime()+6000L
@@ -911,17 +977,25 @@ abstract class NightLineVpnService : VpnService() {
                 }
                 val handover = options.reconnectOnChange && changes.accept(upstream())
                 if (!handover && engineManager.isSessionAlive()) {
-                    if(!monitor) continue
+                    if (recoverable && manualCheck.getAndSet(false)) {
+                        checkingManual = true
+                        nextProbe = 0L
+                    }
+                    if (!monitor && !checkingManual) continue
                     val now=SystemClock.elapsedRealtime()
                     val pending=probe
                     if(pending==null) {
                         if(now>=nextProbe) {
                             nextProbe=now+30_000L
                             probe=async {
-                                fun check(host:String) = com.nightline.ng.engines.manager.TunnelProbe.socks204Delay(
-                                    options.socksPort,"https://$host/generate_204",6000L)
-                                val first=check("www.gstatic.com")
-                                if(first>0 || !isActive) first else check("cp.cloudflare.com")
+                                var delayMs = -1
+                                for (url in RouteRecovery.targets(options.realDelayUrl)) {
+                                    if (!isActive) break
+                                    delayMs = TunnelProbe.socks204Delay(options.socksPort,url,
+                                        options.probeMs.coerceIn(2000L,6000L))
+                                    if (delayMs > 0) break
+                                }
+                                delayMs
                             }
                         }
                         continue
@@ -931,9 +1005,12 @@ abstract class NightLineVpnService : VpnService() {
                     probe=null
                     if(gen!=generation.get() || !isActive) break
                     _pathDelay.value=result
-                    if(!health.observe(result,upstream()!=null,now)) continue
+                    val confirmed = checkingManual && result <= 0
+                    checkingManual = false
+                    if (!confirmed && !health.observe(result,upstream()!=null,now)) continue
                     LogBus.log("VpnService","Repeated tunnel checks failed. Restarting the active route.","WARN")
                 }
+                checkingManual = false
                 probe?.cancel()
                 probe=null
                 _pathDelay.value=null
@@ -951,12 +1028,16 @@ abstract class NightLineVpnService : VpnService() {
                     LinkProgress.reached(18)
                     _serviceState.value = ConnectionState.VERIFYING_DATAPATH
                     var ok = false
-                    for (attempt in 1..5) {
+                    val limit = if (RouteRecovery.applies(profile,options)) 1 else 5
+                    for (attempt in 1..limit) {
                         if (gen != generation.get()) break
-                        LogBus.log("VpnService", "[$mode #$gen] core recovery attempt $attempt of 5.", "ERROR")
+                        LogBus.log("VpnService", "[$mode #$gen] core recovery attempt $attempt of $limit.", "ERROR")
                         delay(1000L * attempt)
                         val result = runCatching {
-                            engineManager.startSession(profile, options, options.socksPort, chainProfile)
+                            if (RouteRecovery.applies(profile,options)) {
+                                runningOptions = verifiedStart(gen,mode,profile,runningOptions,chainProfile)
+                                Result.success(profile.preferredEngine)
+                            } else engineManager.startSession(profile, options, options.socksPort, chainProfile)
                         }.getOrElse { err ->
                             if (err is CancellationException) throw err
                             Result.failure(err)
@@ -978,7 +1059,7 @@ abstract class NightLineVpnService : VpnService() {
                     ok
                 }
                 if (!recovered && gen == generation.get()) {
-                    requestFailure(gen, mode, "The core stopped and five reconnect attempts failed.")
+                    requestFailure(gen, mode, "Could not restore the connection.")
                     break
                 }
             }

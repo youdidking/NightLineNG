@@ -35,7 +35,7 @@ internal fun DpiTrial(store:NightLineStore,node:ProfileConfig,manager:MultiCoreE
                 job=scope.launch {
                     yield()
                     try {
-                        val opts=store.settings.value.toRuntimeOptions().copy(routingPreset="ALL_PROXY",customDirect="",customProxy="",customBlock="")
+                        val opts=store.settings.value.toRuntimeOptions()
                         val methods=VectorCatalog.VECTOR_REGISTRY.map { it.vectorId }.filter { it!="VEC-00" }
                             .map { ExtraRoute("vec",it,"fixed","400") } + ExtraRoute.masks.keys.map { ExtraRoute("vec",it,"fixed","preset") }
                         val ranked=mutableListOf<Pair<ExtraRoute,Int>>()
@@ -46,12 +46,17 @@ internal fun DpiTrial(store:NightLineStore,node:ProfileConfig,manager:MultiCoreE
                             val port=withContext(Dispatchers.IO) { findFreeTestPort(opts.socksPort) } ?: continue
                             val sample=node.copy(dpiRoute=method.uri)
                             val ms=withContext(Dispatchers.IO) { withTimeoutOrNull(22000L) { manager.testProfile(sample,opts,port) { local ->
-                                val first=TunnelProbe.socks204Delay(local,opts.realDelayUrl,3500L)
-                                if(first<=0) -1 else {
+                                var mean = -1
+                                for (url in RouteRecovery.targets(opts.realDelayUrl)) {
                                     currentCoroutineContext().ensureActive()
-                                    val second=TunnelProbe.socks204Delay(local,opts.realDelayUrl,3500L)
-                                    if(second>0) (first+second)/2 else -1
+                                    val first=TunnelProbe.socks204Delay(local,url,3500L)
+                                    if(first<=0) continue
+                                    currentCoroutineContext().ensureActive()
+                                    val second=TunnelProbe.socks204Delay(local,url,3500L)
+                                    if(second>0) mean=(first+second)/2
+                                    break
                                 }
+                                mean
                             } } ?: -1 }
                             if(ms>0) ranked.add(method to ms)
                         }

@@ -51,10 +51,10 @@ object XrayGroup {
                     JsonObject(rule - "outboundTag" + ("balancerTag" to JsonPrimitive("pool"))) else rule
             }
             routing["rules"] = JsonArray(rules + obj("""{"type":"field","network":"tcp,udp","balancerTag":"pool"}"""))
-            routing["balancers"] = JsonArray(listOf(obj("""{"tag":"pool","selector":["member-"],"strategy":{"type":"$mode"}}""")))
+            routing["balancers"] = JsonArray(listOf(obj("""{"tag":"pool","selector":["member-"],"fallbackTag":"member-0","strategy":{"type":"$mode"}}""")))
             base["routing"] = JsonObject(routing)
-            val probe = JsonPrimitive("https://www.gstatic.com/generate_204")
-            if (mode == "leastPing") base["observatory"] = obj("""{"subjectSelector":["member-"],"probeURL":$probe,"probeInterval":"2m","enableConcurrency":false}""")
+            val probe = JsonPrimitive(RouteRecovery.targets(opts.realDelayUrl).first())
+            if (mode != "leastLoad") base["observatory"] = obj("""{"subjectSelector":["member-"],"probeURL":$probe,"probeInterval":"2m","enableConcurrency":false}""")
             if (mode == "leastLoad") base["burstObservatory"] = obj("""{"subjectSelector":["member-"],"pingConfig":{"destination":$probe,"interval":"2m","sampling":2,"timeout":"5s"}}""")
         }
         return JsonObject(base).toString()

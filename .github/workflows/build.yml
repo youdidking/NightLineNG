@@ -166,16 +166,16 @@ jobs:
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$abi.txt"
             grep -F "package: name='com.nightline.ng.preview'" "$RUNNER_TEMP/$abi.txt"
             grep -F "native-code: '$abi'" "$RUNNER_TEMP/$abi.txt"
-            cp "$apk" "dist/NightLineNG-v1.2.4-preview-$abi.apk"
+            cp "$apk" "dist/NightLineNG-v1.2.5-preview-$abi.apk"
           done
           cd dist
-          sha256sum NightLineNG-v1.2.4-preview-*.apk > SHA256SUMS.txt
+          sha256sum NightLineNG-v1.2.5-preview-*.apk > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Downloadable preview APKs and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: NightLineNG-v1.2.4-preview-ARM-${{ github.run_number }}
+          name: NightLineNG-v1.2.5-preview-ARM-${{ github.run_number }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -951,10 +951,10 @@ jobs:
           body: |
             <div dir="rtl">
 
-            ## 🌙 نایت‌لاین ۱٫۲٫۴
+            ## 🌙 نایت‌لاین ۱٫۲٫۵
 
-            - به‌روزرسانی Firefox VPN و صفحهٔ تنظیمات اتصال
-            - نقشهٔ متحرک، آیکون‌های هماهنگ با تم و راه‌اندازی مجدد از اعلان
+            - بررسی اتصال و انتخاب روش جایگزین برای همان نود در Xray و sing-box
+            - بهبود پایداری DNS، اتصال WebSocket و آزمون تأخیر HTTP
 
             **نصب** · برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را انتخاب کنید. برای به‌روزرسانی مستقیم باید امضای نسخهٔ قبلی و جدید یکسان باشد.
 

@@ -252,6 +252,10 @@ internal fun HomeScreen(
                 } else ""
                 Text(mode + elapsed, style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            val routeNotice by NightLineVpnService.routeNotice.collectAsStateWithLifecycle()
+            if (active && routeNotice.isNotBlank()) {
+                Text(routeNotice,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+            }
             notice?.let { SignalNote(it) { notice=null } }
             if (lastError != null && connectionState == ConnectionState.ERROR) {
                 Spacer(modifier = Modifier.height(NL.space8))
@@ -348,6 +352,10 @@ internal fun HomeScreen(
                                     NightLineVpnService.serviceState.value!=connectionState ||
                                     generation!=NightLineVpnService.recoveryCount.value) return@launch
                                 realDelayMs=measured
+                                if (connected && measured <= 0 &&
+                                    com.nightline.ng.engines.manager.RouteRecovery.applies(activeProfile,opts)) {
+                                    NightLineVpnService.requestPathCheck()
+                                }
                                 if(measured>0 || !direct) withContext(Dispatchers.IO) {
                                     store.saveBatch(listOf(activeProfile),mapOf(activeProfile.id to measured),if(direct) "ICMP" else "HTTP")
                                 }

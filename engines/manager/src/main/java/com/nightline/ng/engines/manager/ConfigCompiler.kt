@@ -169,6 +169,13 @@ object ConfigCompiler {
         }.toMap()
     }
 
+    internal fun recoveryFields(raw: String): Map<String,String> = runCatching {
+        if (raw.startsWith("vmess://",ignoreCase=true)) {
+            val decoded = decodeBase64(raw.substringAfter("://").substringBefore("#"))
+            if (decoded == null) emptyMap() else jsonScalarFields(decoded)
+        } else parseQuery(URI(raw).rawQuery)
+    }.getOrDefault(emptyMap())
+
     private fun decodeBase64(value: String): String? {
         val cleaned = value.trim().replace("\n", "").replace(" ", "")
         if (cleaned.isEmpty()) return null
@@ -413,6 +420,11 @@ object ConfigCompiler {
                 """{"type":"field","outboundTag":"dns-out","inboundTag":["socks-in"],"port":"53"}"""
             )
         }
+        // HEV submits DNS as UDP even when proxying user UDP is disabled.
+        // Permit only the DNS rule above to consume those datagrams.
+        if (!opts.enableUdp && opts.enableDnsHijack) {
+            rules.add("""{"type":"field","inboundTag":["socks-in"],"network":"udp","outboundTag":"block"}""")
+        }
         if (opts.blockQuic) rules.add("""{"type":"field","network":"udp","port":"443","outboundTag":"block"}""")
         rules += xrayRules("block", parseRules(opts.customBlock))
         rules += xrayRules("proxy", parseRules(opts.customProxy))
@@ -436,7 +448,7 @@ object ConfigCompiler {
               "port": $socksPort,
               "listen": "127.0.0.1",
               "protocol": "socks",
-              "settings": { "udp": ${opts.enableUdp} },
+              "settings": { "udp": ${opts.enableUdp || opts.enableDnsHijack} },
               $sniffing
             },
             {
@@ -1083,10 +1095,12 @@ object ConfigCompiler {
         val realityKey = query["pbk"]?.takeIf { it.isNotBlank() }
         val insecure = realityKey == null && (opts.allowInsecure ||
             listOf("insecure", "allowinsecure", "allow_insecure").any { query[it] == "1" })
-        val alpnValues = alpn.ifEmpty {
+        val requested = alpn.ifEmpty {
             (opts.alpnOverride.takeIf { it.isNotBlank() } ?: query["alpn"].orEmpty())
                 .split(",").map { it.trim() }.filter { it.isNotBlank() }
         }
+        val alpnValues = if (query["type"]?.lowercase() in setOf("ws","websocket","httpupgrade") &&
+            requested.isNotEmpty() && alpn.isEmpty()) listOf("http/1.1") else requested
         val fingerprint = opts.fingerprintOverride.takeIf { it.isNotBlank() }
             ?: query["fp"]?.takeIf { it.isNotBlank() }
             ?: if (realityKey != null) "chrome" else null
@@ -1109,7 +1123,19 @@ object ConfigCompiler {
         val headerHost = query["host"]?.takeIf { it.isNotBlank() } ?: sni
         return when (query["type"]?.lowercase()) {
             null, "", "tcp", "raw", "none" -> ""
-            "ws", "websocket" -> """"transport":{"type":"ws","path":${q(path)},"headers":{"Host":${q(headerHost)}}}"""
+            "ws", "websocket" -> {
+                // Xray consumes the ed query parameter itself. sing-box needs separate fields.
+                val args = path.substringAfter('?', "").split('&')
+                val embedded = args.firstOrNull { it.startsWith("ed=") }?.substringAfter('=')
+                val size = (embedded ?: query["ed"])?.toIntOrNull()?.takeIf { it >= 0 }
+                val cleanPath = if (embedded == null || size == null) path else {
+                    val rest = args.filterNot { it.startsWith("ed=") }.joinToString("&")
+                    path.substringBefore('?').ifEmpty { "/" } + if (rest.isEmpty()) "" else "?$rest"
+                }
+                val ed = if (size == null || size == 0) "" else
+                    ""","max_early_data":$size,"early_data_header_name":"Sec-WebSocket-Protocol" """
+                """"transport":{"type":"ws","path":${q(cleanPath)},"headers":{"Host":${q(headerHost)}}$ed}"""
+            }
             "grpc" -> """"transport":{"type":"grpc","service_name":${q(query["servicename"] ?: "")}}"""
             "httpupgrade" ->
                 """"transport":{"type":"httpupgrade","host":${q(headerHost)},"path":${q(path)}}"""
@@ -1143,7 +1169,11 @@ object ConfigCompiler {
             val host = requireHost(uri, "sing-box")
             val port = if (uri.port > 0) uri.port else 443
             val query = parseQuery(uri.rawQuery)
-            val sni = query["sni"]?.takeIf { it.isNotBlank() } ?: host
+            val transportHost = if (lower.startsWith("vless://") || lower.startsWith("trojan://"))
+                query["host"]?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() && ':' !in it }
+                    ?: query["authority"]?.takeIf { it.isNotBlank() && ':' !in it }
+                else null
+            val sni = query["sni"]?.takeIf { it.isNotBlank() } ?: transportHost ?: host
             val auth=uri.userInfo.orEmpty()
             val userInfo=if(uri.scheme.lowercase() in setOf("socks","socks5","http") && auth.isNotBlank() && ':' !in auth)
                 decodeBase64(auth)?.takeIf { ':' in it } ?: auth else auth
