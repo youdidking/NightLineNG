@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 # Run locally once. The key and passwords stay outside the source directory.
 set -euo pipefail
 umask 077

@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")

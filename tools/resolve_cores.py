@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Resolve both Android core sources once for the two ABI builds."""
 import json
 import re

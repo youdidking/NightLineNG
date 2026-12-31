@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Restrict a provider's own server list to the user's selection. No arbitrary dial targets."""
 from pathlib import Path
 def patch(path,old,new):

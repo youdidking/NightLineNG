@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.engines.api
 
 // Imported names may already contain flag pairs. Keep the original for edits,

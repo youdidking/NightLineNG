@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 set -euo pipefail
 base=app/src/main
 licenses=$base/assets/licenses

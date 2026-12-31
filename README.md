@@ -87,7 +87,9 @@
 <details>
 <summary><b>منابع و مجوزها</b></summary>
 
-[مجوز نایت‌لاین](LICENSE) · [فهرست کامل منابع و مجوزها](THIRD_PARTY_NOTICES.md) · [اطلاعیهٔ حقوقی](NOTICE)
+NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
+
+[مجوز نایت‌لاین](LICENSE) · [کردیت پروژه](CREDITS.md) · [فهرست کامل منابع و مجوزها](THIRD_PARTY_NOTICES.md) · [اطلاعیهٔ حقوقی](NOTICE)
 
 با تشکر از پروژه‌های متن‌باز: <a href="https://github.com/XTLS/Xray-core">Xray-core</a>، <a href="https://github.com/SagerNet/sing-box">sing-box</a>، <a href="https://github.com/Diniboy1123/usque">usque</a>، <a href="https://github.com/heiher/hev-socks5-tunnel">hev-socks5-tunnel</a>، <a href="https://github.com/shirokhorshid/shirokhorshid-android">Shir-o-Khorshid</a> و <a href="https://github.com/DrAlanK/Alan-RIP-Dpi-Android">DrAlanK (Alan-RIP-Dpi)</a>.
 

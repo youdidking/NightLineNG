@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """One-time owner setup. Run locally with Python 3, JDK 17 and authenticated GitHub CLI."""
 import base64
 import getpass

@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Offline. Run :app:testDebugUnitTest first. Requires QEMU user-mode for both ARM ABIs."""
 from pathlib import Path
 import subprocess

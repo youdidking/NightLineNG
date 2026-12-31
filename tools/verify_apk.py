@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Fail if an APK is missing a core, notice, data, or has a wrong ELF target."""
 import os
 import re

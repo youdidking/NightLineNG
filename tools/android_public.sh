@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 set -euo pipefail
 root="$PWD/app/src/main"
 src="$(mktemp -d)"

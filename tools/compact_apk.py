@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Recompress the same split without replacing any app content or changing its signer."""
 import ctypes as C
 import glob

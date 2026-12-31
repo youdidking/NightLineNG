@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.engines.api
 
 /** Each watchdog owns one tracker. A transient loss never triggers a restart. */

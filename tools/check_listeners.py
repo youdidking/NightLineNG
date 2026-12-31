@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Offline smoke test. Start both actual ARM cores and negotiate SOCKS locally.
 No destination is sent. The sample outbound is restricted to loopback.
 """

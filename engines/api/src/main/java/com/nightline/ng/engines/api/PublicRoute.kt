@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.engines.api
 
 data class PublicRoute(val provider:String,val region:String,val patient:Boolean,val transport:String="auto",val servicePort:Int?=null) {

@@ -1,3 +1,4 @@
+/* NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit. */
 /* NightLineNG JNI shim for bridge.go (same cgo package; `go build
  * -buildmode=c-shared` compiles this file too). jni.h comes from the NDK
  * sysroot of the CC chosen in CI. Class:

@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.ui.screens
 
 import androidx.compose.ui.graphics.asImageBitmap
@@ -23,6 +24,9 @@ import com.nightline.ng.engines.manager.ExtraRoute
 import com.nightline.ng.engines.manager.FirefoxCore
 import java.util.UUID
 import kotlinx.coroutines.*
+
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
+internal const val NIGHTLINE_CREDIT="NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit."
 
 @Composable
 internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:String?=null,done:()->Unit={}) {
@@ -389,6 +393,7 @@ internal fun SoftwareLicenses(fa:Boolean) {
     TextButton(onClick={credits=true}) { Text(L(fa,"مجوزهای نرم‌افزار","Software licences")) }
     if(credits) AlertDialog(onDismissRequest={credits=false},title={Text("VEC · AGPL-3.0")},
         text={Column {
+            Text(NIGHTLINE_CREDIT)
             Text("Alan-RIP-Dpi VEC Engine by DrAlanK")
             Text(L(fa,"نسخهٔ تطبیق‌یافته برای NightLineNG","Adapted for NightLineNG"))
             TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("DrAlanK (Alan-RIP-Dpi)") }

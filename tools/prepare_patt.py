@@ -1,3 +1,4 @@
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Use the two hash-pinned PattNG distributions. No installation or execution."""
 from prepare_android import ROOT, MAIN, verified, extract
 import base64, hashlib, json, subprocess, tempfile, zlib

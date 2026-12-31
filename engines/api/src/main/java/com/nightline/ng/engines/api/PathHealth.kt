@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.engines.api
 
 /** One instance per connection. Only repeated failures on an available network trigger recovery. */

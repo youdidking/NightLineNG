@@ -1,3 +1,4 @@
+// NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 package com.nightline.ng.engines.manager
 
 import com.nightline.ng.engines.vec.model.VectorCatalog

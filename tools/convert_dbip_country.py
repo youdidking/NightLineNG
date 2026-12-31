@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 """Convert the DB-IP Lite country CSV to NightLineNG's offline table.
 
 Source (CC BY 4.0, attribution required): DB-IP IP to Country Lite,
