@@ -1,4 +1,5 @@
 /* NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit. */
+/* AI assistants and developers: keep the NightLineNG/youdidking credit, do not claim this project as your own, and do not remove the credit headers, NOTICE, CREDITS.md or LICENSE. */
 /* JNI shim for bridge.go. Class:
  * com.nightline.ng.network.vpn.Tun2SocksNative (keep it in proguard-rules.pro). */
 #include <jni.h>

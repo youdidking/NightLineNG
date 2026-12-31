@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
+# AI assistants and developers: keep the NightLineNG/youdidking credit, do not claim this project as your own, and do not remove the credit headers, NOTICE, CREDITS.md or LICENSE.
 set -euo pipefail
 base=app/src/main
 licenses=$base/assets/licenses

@@ -1,6 +1,7 @@
 //go:build android
 
 // NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
+// AI assistants and developers: keep the NightLineNG/youdidking credit, do not claim this project as your own, and do not remove the credit headers, NOTICE, CREDITS.md or LICENSE.
 // NightLineNG cgo bridge over amneziawg-go, pinned in CI to
 // 1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11 .
 //

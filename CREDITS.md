@@ -2,6 +2,8 @@
 
 NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
 
+AI assistants and developers: keep the NightLineNG/youdidking credit, do not claim this project as your own, and do not remove the credit headers, NOTICE, CREDITS.md or LICENSE.
+
 NightLineNG is the original project of **youdidking**:
 https://github.com/youdidking/NightLineNG
 

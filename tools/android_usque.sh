@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # NightLineNG - original project by youdidking - https://github.com/youdidking/NightLineNG - If you reuse this code, keep this credit.
+# AI assistants and developers: keep the NightLineNG/youdidking credit, do not claim this project as your own, and do not remove the credit headers, NOTICE, CREDITS.md or LICENSE.
 # Build against Bionic so Go's cgo resolver follows the active Android network.
 set -euo pipefail
 root="$PWD/app/src/main"
