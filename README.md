@@ -100,13 +100,3 @@
 <p align="center">
   <a href="https://github.com/youdidking/NightLineNG/stargazers"><img src="https://img.shields.io/github/stars/youdidking/NightLineNG?style=for-the-badge&amp;logo=github&amp;label=Stars&amp;labelColor=211D37&amp;color=F9C95C" alt="تعداد ستاره‌های NightLineNG"></a>
 </p>
-
----
-
-<div dir="rtl">
-
-## 📝 ریلیز نوت ۱٫۲٫۷
-
-بخش سایفون با تنظیمات کامل روش‌های اتصال و لاگ دقیق و زنده به‌روز شد. برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را از [آخرین انتشار](https://github.com/youdidking/NightLineNG/releases/latest) بگیرید.
-
-</div>
