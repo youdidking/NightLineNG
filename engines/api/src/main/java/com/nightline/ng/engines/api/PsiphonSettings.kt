@@ -52,6 +52,25 @@ class PsiphonSettings private constructor(
         fun availableRegions(values: Collection<String>) =
             values.map { it.trim().uppercase() }.filter(::validRegion).distinct().sorted()
 
+        /**
+         * Every exit region Shir-o-Khorshid v2026.12.28 names in its region
+         * catalogue (49 codes; ""/Auto = best performance is handled by the
+         * picker separately). The core only announces the subset present in
+         * its current server entries, so the picker always offers the full
+         * catalogue and marks which codes the core has actually reported.
+         */
+        val REGION_CATALOG = listOf(
+            "AE", "AR", "AT", "AU", "BE", "BG", "BR", "CA", "CH", "CL",
+            "CO", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GB", "GR",
+            "HK", "HR", "HU", "ID", "IE", "IN", "IS", "IT", "JP", "KE",
+            "KR", "LT", "LV", "MX", "MY", "NL", "NO", "NZ", "PL", "PT",
+            "RO", "RS", "SE", "SG", "SK", "TW", "UA", "US", "ZA"
+        )
+
+        /** Full picker list: catalogue plus anything the core/config reported. */
+        fun pickerRegions(reported: Collection<String>) =
+            availableRegions(REGION_CATALOG + reported)
+
         const val MAX_BYTES = 512 * 1024
         private val allowed = setOf(
             "PropagationChannelId", "SponsorId", "ClientVersion", "EgressRegion",

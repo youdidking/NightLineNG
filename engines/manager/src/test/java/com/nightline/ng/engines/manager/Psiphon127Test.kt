@@ -3,6 +3,7 @@
 package com.nightline.ng.engines.manager
 
 import com.nightline.ng.engines.api.PsiphonOptions
+import com.nightline.ng.engines.api.PsiphonSettings
 import com.nightline.ng.engines.api.PsiphonProtocols
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -114,6 +115,41 @@ class Psiphon127Test {
             """Info: {"message":"inproxy-dial: ICE gathering OK","duration":"320ms","attempt":"3"}"""
         )
         assertEquals("Conduit #3 ICE gathering OK (320ms)", inproxy?.text)
+    }
+
+    @Test fun regionCatalogIsCompleteAndPickerNeverShrinks() {
+        assertEquals(49, PsiphonSettings.REGION_CATALOG.size)
+        assertEquals(49, PsiphonSettings.REGION_CATALOG.distinct().size)
+        assertTrue(PsiphonSettings.REGION_CATALOG.all(PsiphonSettings::validRegion))
+        // Before any core announcement the full catalogue is offered.
+        assertEquals(
+            PsiphonSettings.REGION_CATALOG.sorted(),
+            PsiphonSettings.pickerRegions(emptyList())
+        )
+        // A partial announcement never removes catalogue countries.
+        val picker = PsiphonSettings.pickerRegions(listOf("NL", "DE"))
+        assertEquals(49, picker.size)
+        assertTrue(picker.containsAll(listOf("AE", "GB", "US", "ZA")))
+        // A reported code outside the catalogue is kept, not dropped.
+        assertTrue(PsiphonSettings.pickerRegions(listOf("IS", "LU")).contains("LU"))
+    }
+
+    @Test fun exitRegionsLogIsCompleteWithCount() {
+        val all = PsiphonSettings.REGION_CATALOG
+        val notice = PsiphonLog.fromNotice(
+            "AvailableEgressRegions",
+            Json.parseToJsonElement(
+                "{\"regions\":[" + all.joinToString(",") { "\"$it\"" } + ",\"NL\"]}"
+            ).jsonObject
+        )
+        assertEquals(
+            "Exit regions available (49): " + all.sorted().joinToString(" "),
+            notice?.text
+        )
+        val line = PsiphonLog.fromMessage(
+            "psiphon can leave from: US, DE, NL, DE"
+        )
+        assertEquals("Exit regions available (3): DE NL US", line?.text)
     }
 
     @Test fun logRedactsSecrets() {

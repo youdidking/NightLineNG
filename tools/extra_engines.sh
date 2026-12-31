@@ -5,8 +5,8 @@ set -euo pipefail
 base=app/src/main
 licenses=$base/assets/licenses
 mkdir -p "$licenses"
-cp NOTICE "$licenses/Alan-NOTICE.txt"
-cp licenses/Alan-AGPL-3.0.txt "$licenses/"
+cp NOTICE "$licenses/VEC-NOTICE.txt"
+cp licenses/VEC-AGPL-3.0.txt "$licenses/VEC-AGPL-3.0.txt"
 work=$(mktemp -d)
 # Arman 1.0.24. Register the packaged Android relay as the mobile client does.
 trap 'rm -rf -- "$work"' EXIT

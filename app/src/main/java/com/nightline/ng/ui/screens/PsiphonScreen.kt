@@ -11,8 +11,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import com.nightline.ng.R
 import com.nightline.ng.engines.manager.PsiphonRegions
-import java.util.Locale
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -114,10 +118,12 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
                 PsiphonSettings.parse(profile.rawConfig)?.defaultRegion.orEmpty()
             }
             val exit = profile.psiphonRegion ?: configRegion
-            val regions = remember(profile.id, exit) {
-                PsiphonSettings.availableRegions(PsiphonRegions.read(context, profile.id) + listOf(configRegion, exit))
+            val reported = remember(profile.id, exit) {
+                PsiphonSettings.availableRegions(PsiphonRegions.read(context, profile.id))
             }
-            var show by remember { mutableStateOf(false) }
+            val regions = remember(profile.id, exit) {
+                PsiphonSettings.pickerRegions(reported + listOf(configRegion, exit))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CountryBadge(exit)
                 Column(Modifier.weight(1f)) {
@@ -128,9 +134,9 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
             }
             Spacer(Modifier.height(NL.space12))
             Text(L(fa, "مسیر تا سایفون", "First hop to Psiphon"), style = MaterialTheme.typography.titleSmall)
-            ChoiceChips(listOf("auto" to L(fa,"خودکار","Auto"),"direct" to L(fa,"مستقیم","Direct"),
+            OptionTiles(listOf("auto" to L(fa,"خودکار","Auto"),"direct" to L(fa,"مستقیم","Direct"),
                 "cdn" to "CDN","conduit" to "Conduit",
-                "custom" to L(fa,"دستی","Custom")),profile.psiphonMode) { choice ->
+                "custom" to L(fa,"دستی","Custom")),profile.psiphonMode,columns=3) { choice ->
                 store.updateProfile(profile.copy(psiphonMode=choice,lastPingMs=null,lastTestType=null,lastTestedMillis=null))
             }
             var showOptions by remember { mutableStateOf(false) }
@@ -155,27 +161,27 @@ internal fun PsiphonScreen(store: NightLineStore, settings: AppSettings) {
                 "Create a profile in Tor / Aether to add a first hop. Changes apply next time you connect."),
                 style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(NL.space8))
-            val locale = if (fa) Locale("fa") else Locale.ENGLISH
-            fun title(code: String) = if (code.isEmpty()) L(fa, "خودکار", "Automatic")
-                else Locale("", code).getDisplayCountry(locale)
-            Box {
-                OutlinedButton(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(L(fa, "کشور خروجی", "Exit country") + " · " + title(exit))
-                }
-                DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
-                    (listOf("") + regions).forEach { code ->
-                        DropdownMenuItem(text = { Text(title(code)) }, leadingIcon = { CountryBadge(code) },
-                            onClick = {
-                                show = false
-                                if (!store.setPsiphonRegion(profile.id, code)) {
-                                    message = L(fa, "ذخیره نشد", "Could not save")
-                                }
-                            })
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CountryBadge(exit)
+                Column(Modifier.weight(1f)) {
+                    Text(L(fa, "کشور خروجی", "Exit country"),
+                        style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (reported.isEmpty())
+                            L(fa, "همهٔ کشورها قابل انتخاب‌اند؛ هسته هنوز فهرست موجود را اعلام نکرده",
+                                "Every region is selectable; the core has not reported availability yet")
+                        else L(fa, "هسته ${reported.size} کشور موجود اعلام کرده",
+                            "Core reported ${reported.size} available regions"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
-            if (regions.isEmpty()) Text(L(fa, "بعد از دریافت فهرست کشورها از هسته، دوباره این بخش را باز کنید.",
-                "Reopen this page after the core reports available countries."), style = MaterialTheme.typography.bodySmall)
+            CountryMenu(fa, exit, regions) { code ->
+                if (!store.setPsiphonRegion(profile.id, code)) {
+                    message = L(fa, "ذخیره نشد", "Could not save")
+                }
+            }
         }
     }
 }
@@ -196,124 +202,138 @@ internal fun PsiphonOptionsEditor(
     onChange: (PsiphonOptions) -> Unit
 ) {
     val o = options
-    SectionLabel(L(fa, "اتصال", "Connection"))
-    SettingSwitch(
-        title = L(fa, "تلاش سریع‌تر برای اتصال (Beast)", "Aggressive establishment (Beast)"),
-        checked = o.beastMode, onCheckedChange = { onChange(o.copy(beastMode = it)) }
-    )
-    if (o.beastMode) {
-        Text(L(fa, "تعداد تلاش هم‌زمان", "Parallel attempts"), style = MaterialTheme.typography.titleSmall)
-        ChoiceChips(
-            PsiphonOptions.WORKER_STOPS.map { it.toString() to it.toString() },
-            o.beastWorkers.toString()
-        ) { onChange(o.copy(beastWorkers = it.toInt())) }
+    SubSection(L(fa, "اتصال", "Connection"), Icons.Rounded.Speed) {
+        Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+            SwitchTile(
+                title = L(fa, "تلاش سریع‌تر (Beast)", "Aggressive (Beast)"),
+                checked = o.beastMode, modifier = Modifier.weight(1f)
+            ) { onChange(o.copy(beastMode = it)) }
+            SwitchTile(
+                title = L(fa, "مهلت شبکهٔ کند", "Slower networks"),
+                checked = o.disableTimeouts, modifier = Modifier.weight(1f)
+            ) { onChange(o.copy(disableTimeouts = it)) }
+        }
+        if (o.beastMode) {
+            Text(L(fa, "تعداد تلاش هم‌زمان", "Parallel attempts"),
+                style = MaterialTheme.typography.titleSmall)
+            OptionTiles(
+                PsiphonOptions.WORKER_STOPS.map { it.toString() to it.toString() },
+                o.beastWorkers.toString(), columns = 3
+            ) { onChange(o.copy(beastWorkers = it.toInt())) }
+        }
+        Text(L(fa, "راهبردهای سرور", "Server tactics"),
+            style = MaterialTheme.typography.titleSmall)
+        OptionTiles(
+            listOf("auto" to "Auto", "on" to "On", "off" to "Off"), o.tactics, columns = 3
+        ) { onChange(o.copy(tactics = it)) }
+        Text(L(fa, "مهلت اتصال به ثانیه", "Connection timeout in seconds"),
+            style = MaterialTheme.typography.titleSmall)
+        OptionTiles(
+            PsiphonOptions.ESTABLISH_TIMEOUTS.map { it.toString() to it.toString() },
+            o.establishTimeoutSeconds.toString(), columns = 3
+        ) { onChange(o.copy(establishTimeoutSeconds = it.toInt())) }
+        Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+            if (builtIn) SwitchTile(
+                title = L(fa, "فهرست تازه هنگام اتصال", "Fresh list on connect"),
+                checked = o.fetchServerListOnConnect, modifier = Modifier.weight(1f)
+            ) { onChange(o.copy(fetchServerListOnConnect = it)) }
+            SwitchTile(
+                title = L(fa, "DNS جایگزین", "Alternate DNS"),
+                checked = o.alternateDns, modifier = Modifier.weight(1f)
+            ) { onChange(o.copy(alternateDns = it)) }
+        }
+        SettingSwitch(
+            title = L(fa, "لاگ دقیق اتصال", "Detailed connection log"),
+            subtitle = L(
+                fa, "مرحله، پروتکل، مقصد و پیشرفت اسکن در لاگ برنامه",
+                "Stage, protocol, destination and scan progress in the app log"
+            ),
+            checked = o.diagnosticLog, onCheckedChange = { onChange(o.copy(diagnosticLog = it)) }
+        )
     }
-    SettingSwitch(
-        title = L(fa, "مهلت بیشتر در شبکهٔ کند", "Allow slower networks"),
-        checked = o.disableTimeouts, onCheckedChange = { onChange(o.copy(disableTimeouts = it)) }
-    )
-    Text(L(fa, "راهبردهای سرور", "Server tactics"), style = MaterialTheme.typography.titleSmall)
-    ChoiceChips(
-        listOf("auto" to "Auto", "on" to "On", "off" to "Off"), o.tactics
-    ) { onChange(o.copy(tactics = it)) }
-    Text(L(fa, "مهلت اتصال به ثانیه", "Connection timeout in seconds"),
-        style = MaterialTheme.typography.titleSmall)
-    ChoiceChips(
-        PsiphonOptions.ESTABLISH_TIMEOUTS.map { it.toString() to it.toString() },
-        o.establishTimeoutSeconds.toString()
-    ) { onChange(o.copy(establishTimeoutSeconds = it.toInt())) }
-    if (builtIn) SettingSwitch(
-        title = L(fa, "دریافت فهرست تازه هنگام اتصال", "Fetch server list on connect"),
-        checked = o.fetchServerListOnConnect,
-        onCheckedChange = { onChange(o.copy(fetchServerListOnConnect = it)) }
-    )
-    SettingSwitch(
-        title = L(fa, "DNS جایگزین", "Alternate DNS"),
-        checked = o.alternateDns, onCheckedChange = { onChange(o.copy(alternateDns = it)) }
-    )
-    SettingSwitch(
-        title = L(fa, "لاگ دقیق اتصال", "Detailed connection log"),
-        subtitle = L(
-            fa, "مرحله، پروتکل، مقصد و پیشرفت اسکن در لاگ برنامه",
-            "Stage, protocol, destination and scan progress in the app log"
-        ),
-        checked = o.diagnosticLog, onCheckedChange = { onChange(o.copy(diagnosticLog = it)) }
-    )
 
-    SectionLabel("Conduit")
-    Text(L(fa, "مهلت انتظار Conduit به ثانیه", "Conduit wait in seconds"),
-        style = MaterialTheme.typography.titleSmall)
-    ChoiceChips(
-        PsiphonOptions.CONDUIT_TIMEOUTS.map { it.toString() to it.toString() },
-        o.conduitTimeoutSeconds.toString()
-    ) { onChange(o.copy(conduitTimeoutSeconds = it.toInt())) }
-    SettingSwitch(
-        title = L(fa, "رد کردن واسطه‌های کشورهای سانسورکننده", "Reject relays in censored countries"),
-        checked = o.rejectCensoredProxies,
-        onCheckedChange = { onChange(o.copy(rejectCensoredProxies = it)) }
-    )
+    SubSection("Conduit", Icons.Rounded.Hub) {
+        Text(L(fa, "مهلت انتظار Conduit به ثانیه", "Conduit wait in seconds"),
+            style = MaterialTheme.typography.titleSmall)
+        OptionTiles(
+            PsiphonOptions.CONDUIT_TIMEOUTS.map { it.toString() to it.toString() },
+            o.conduitTimeoutSeconds.toString(), columns = 4
+        ) { onChange(o.copy(conduitTimeoutSeconds = it.toInt())) }
+        SwitchTile(
+            title = L(fa, "رد کردن واسطه‌های کشورهای سانسورکننده",
+                "Reject relays in censored countries"),
+            checked = o.rejectCensoredProxies, modifier = Modifier.fillMaxWidth()
+        ) { onChange(o.copy(rejectCensoredProxies = it)) }
+    }
 
-    SectionLabel(L(fa, "پروتکل‌ها", "Protocols"))
     var custom by remember(mode) {
         mutableStateOf(mode == "custom" || o.customProtocols.isNotEmpty())
     }
-    SettingSwitch(
-        title = L(fa, "انتخاب دستی پروتکل‌ها", "Choose protocols manually"),
-        checked = custom,
-        onCheckedChange = { enabled ->
+    SubSection(
+        L(fa, "پروتکل‌ها", "Protocols"), Icons.Rounded.Tune,
+        trailing = if (custom) o.customProtocols.size.toString() + " / " +
+            PsiphonProtocols.all.size else null
+    ) {
+        SwitchTile(
+            title = L(fa, "انتخاب دستی پروتکل‌ها", "Choose protocols manually"),
+            checked = custom, modifier = Modifier.fillMaxWidth()
+        ) { enabled ->
             custom = enabled
             if (!enabled) onChange(o.copy(customProtocols = emptyList()))
         }
-    )
-    if (custom) {
-        val familyTitles = mapOf(
-            "direct" to L(fa, "مستقیم", "Direct"),
-            "fronted" to L(fa, "دامنه‌پوشان", "Domain fronted"),
-            "cdn" to "CDN",
-            "conduit" to "Conduit"
-        )
-        PsiphonProtocols.families.forEach { (family, protocols) ->
-            Text(familyTitles[family] ?: family, style = MaterialTheme.typography.titleSmall)
-            protocols.forEach { protocol ->
-                SettingSwitch(
-                    title = protocol,
-                    checked = protocol in o.customProtocols,
-                    onCheckedChange = { checked ->
-                        val next = if (checked) o.customProtocols + protocol
-                        else o.customProtocols - protocol
-                        onChange(o.copy(customProtocols = PsiphonProtocols.parse(next)))
-                    }
-                )
+        if (custom) {
+            val familyTitles = mapOf(
+                "direct" to L(fa, "مستقیم", "Direct"),
+                "fronted" to L(fa, "دامنه‌پوشان", "Domain fronted"),
+                "cdn" to "CDN",
+                "conduit" to "Conduit"
+            )
+            PsiphonProtocols.families.forEach { (family, protocols) ->
+                val chosen = protocols.count { it in o.customProtocols }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(familyTitles[family] ?: family,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f))
+                    Text("$chosen / ${protocols.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary)
+                }
+                MultiTiles(protocols, o.customProtocols.toSet(), columns = 1) { protocol, checked ->
+                    val next = if (checked) o.customProtocols + protocol
+                    else o.customProtocols - protocol
+                    onChange(o.copy(customProtocols = PsiphonProtocols.parse(next)))
+                }
             }
+            if (o.customProtocols.isEmpty()) Text(
+                L(fa, "دست‌کم یک پروتکل انتخاب کنید؛ وگرنه روش خودکار استفاده می‌شود.",
+                    "Choose at least one protocol, otherwise the automatic method is used."),
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-        if (o.customProtocols.isEmpty()) Text(
-            L(fa, "دست‌کم یک پروتکل انتخاب کنید؛ وگرنه روش خودکار استفاده می‌شود.",
-                "Choose at least one protocol, otherwise the automatic method is used."),
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 
-    SectionLabel(L(fa, "CDN سفارشی", "Custom CDN"))
-    OutlinedTextField(
-        value = o.cdnIps,
-        onValueChange = { if (it.length <= 4096) onChange(o.copy(cdnIps = it)) },
-        label = { Text(L(fa, "IPهای لبهٔ CDN، هر خط یک IP", "CDN edge IPs, one per line")) },
-        modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6
-    )
-    OutlinedTextField(
-        value = o.cdnSnis,
-        onValueChange = { if (it.length <= 4096) onChange(o.copy(cdnSnis = it)) },
-        label = { Text(L(fa, "نام‌های SNI، هر خط یک نام", "SNI names, one per line")) },
-        modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6
-    )
-    val invalidIps = PsiphonOptions.cdnIpEntries(o.cdnIps).size -
-        PsiphonOptions.parseCdnIps(o.cdnIps).size
-    val invalidSnis = PsiphonOptions.cdnSniEntries(o.cdnSnis).size -
-        PsiphonOptions.parseCdnSnis(o.cdnSnis).size
-    if (invalidIps > 0 || invalidSnis > 0) Text(
-        L(fa, "برخی IP یا نام SNI معتبر نیست و استفاده نمی‌شود.",
-            "Some IP or SNI entries are invalid and will not be used."),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error
-    )
+    SubSection(L(fa, "CDN سفارشی", "Custom CDN"), Icons.Rounded.Dns) {
+        OutlinedTextField(
+            value = o.cdnIps,
+            onValueChange = { if (it.length <= 4096) onChange(o.copy(cdnIps = it)) },
+            label = { Text(L(fa, "IPهای لبهٔ CDN، هر خط یک IP", "CDN edge IPs, one per line")) },
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6
+        )
+        OutlinedTextField(
+            value = o.cdnSnis,
+            onValueChange = { if (it.length <= 4096) onChange(o.copy(cdnSnis = it)) },
+            label = { Text(L(fa, "نام‌های SNI، هر خط یک نام", "SNI names, one per line")) },
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6
+        )
+        val invalidIps = PsiphonOptions.cdnIpEntries(o.cdnIps).size -
+            PsiphonOptions.parseCdnIps(o.cdnIps).size
+        val invalidSnis = PsiphonOptions.cdnSniEntries(o.cdnSnis).size -
+            PsiphonOptions.parseCdnSnis(o.cdnSnis).size
+        if (invalidIps > 0 || invalidSnis > 0) Text(
+            L(fa, "برخی IP یا نام SNI معتبر نیست و استفاده نمی‌شود.",
+                "Some IP or SNI entries are invalid and will not be used."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
 }

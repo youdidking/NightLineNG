@@ -111,9 +111,10 @@ object PsiphonLog {
                 Event("Tunnel active" + (protocol?.let { " · protocol $it" } ?: ""), ready = true)
             }
             "AvailableEgressRegions" -> {
-                val regions = data["regions"]?.toString()?.trim('[', ']')
-                    ?.replace("\"", "")?.replace(",", " ")
-                regions?.takeIf { it.isNotBlank() }?.let { Event("Exit regions available: $it") }
+                val regions = Regex("[A-Za-z]{2}")
+                    .findAll(data["regions"]?.toString().orEmpty())
+                    .map { it.value.uppercase() }.toList()
+                exitRegionsEvent(regions)
             }
             "Tunnels" -> field("count")?.let { Event("Active tunnels: $it") }
             "Warning", "Alert" -> message.takeIf { it.isNotEmpty() }
@@ -222,7 +223,11 @@ object PsiphonLog {
                 Event("Server reached" + (ip?.let { " $it" } ?: ""))
             }
             "psiphon can leave from:" in lower ->
-                Event("Exit regions available: " + text.substringAfter("can leave from:").trim())
+                exitRegionsEvent(
+                    Regex("[A-Za-z]{2}")
+                        .findAll(text.substringAfter("can leave from:", text))
+                        .map { it.value.uppercase() }.toList()
+                )
             "psiphon shape:" in lower ->
                 Event("Method: " + redact(text.substringAfter("psiphon shape:").trim()))
             "psiphon is asked to leave from" in lower ->
@@ -240,6 +245,21 @@ object PsiphonLog {
                 Event(redact(text.substringAfterLast("] ").trim()), "WARN")
             else -> null
         }
+    }
+
+    /**
+     * The complete, untruncated list the core announced, sorted and deduped
+     * with its count, so a partial announcement is visible as partial.
+     */
+    fun exitRegionsEvent(codes: Collection<String>): Event? {
+        val regions = codes.map { it.trim().uppercase() }
+            .filter { it.length == 2 && it.all { c -> c in 'A'..'Z' } }
+            .distinct().sorted()
+        if (regions.isEmpty()) return null
+        return Event(
+            "Exit regions available (" + regions.size + "): " +
+                regions.joinToString(" ")
+        )
     }
 
     private fun inproxyEvent(text: String): Event? {

@@ -169,6 +169,16 @@ internal fun ChoiceChips(
     enabled: Boolean = true,
     onSelected: (String) -> Unit
 ) {
+    // Short option sets become equal graphical tiles in every section;
+    // long labels keep the wrapping chip row.
+    if (options.size in 2..6 && options.all { it.second.length <= 20 }) {
+        OptionTiles(
+            options, selected,
+            columns = when (options.size) { 3 -> 3; 5, 6 -> 3; else -> 2 },
+            enabled = enabled, onSelected = onSelected
+        )
+        return
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(NL.space8),
         verticalArrangement = Arrangement.spacedBy(NL.space4)
@@ -487,6 +497,229 @@ internal fun CountryBadge(code: String) {
                         tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
+        }
+    }
+}
+
+/** Grouped sub-card inside a settings card: icon header plus its controls. */
+@Composable
+internal fun SubSection(
+    title: String,
+    icon: ImageVector? = null,
+    trailing: String? = null,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .18f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            Modifier.padding(NL.space12),
+            verticalArrangement = Arrangement.spacedBy(NL.space8)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                icon, null, Modifier.size(19.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Spacer(Modifier.size(NL.space8))
+                }
+                Text(
+                    title, style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!trailing.isNullOrBlank()) Text(
+                    trailing, style = MonoStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            content()
+        }
+    }
+}
+
+/** Equal-width selectable tiles in a grid, for short mutually exclusive options. */
+@Composable
+internal fun OptionTiles(
+    options: List<Pair<String, String>>,
+    selected: String,
+    columns: Int = 2,
+    enabled: Boolean = true,
+    onSelected: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(NL.space8)) {
+        options.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+                row.forEach { (value, label) ->
+                    val active = selected == value
+                    Surface(
+                        onClick = { if (enabled) onSelected(value) },
+                        enabled = enabled,
+                        shape = MaterialTheme.shapes.large,
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (active) 2.dp else 1.dp,
+                            if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline.copy(alpha = .3f)
+                        ),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = NL.space8, vertical = NL.space8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (active) {
+                                Icon(Icons.Rounded.Check, null, Modifier.size(17.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.size(4.dp))
+                            }
+                            Text(
+                                label, style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Equal-width multi-select tiles (protocols and similar short labels). */
+@Composable
+internal fun MultiTiles(
+    options: List<String>,
+    selected: Set<String>,
+    columns: Int = 2,
+    onToggle: (String, Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(NL.space8)) {
+        options.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+                row.forEach { value ->
+                    val active = value in selected
+                    Surface(
+                        onClick = { onToggle(value, !active) },
+                        shape = MaterialTheme.shapes.large,
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (active) 2.dp else 1.dp,
+                            if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline.copy(alpha = .3f)
+                        ),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = NL.space8, vertical = NL.space8),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (active) {
+                                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.size(4.dp))
+                            }
+                            Text(
+                                value, style = MonoStyle, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Compact switch tile; pair two of these in a Row for short toggles. */
+@Composable
+internal fun SwitchTile(
+    title: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = MaterialTheme.shapes.large,
+        color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)
+        else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            1.dp,
+            if (checked) MaterialTheme.colorScheme.primary.copy(alpha = .6f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = .3f)
+        ),
+        modifier = modifier.heightIn(min = 56.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = NL.space8, vertical = NL.space8),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title, style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f), maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
+}
+
+/** Saved-profile row with a clear selected state instead of a plain text button. */
+@Composable
+internal fun ProfileRow(
+    title: String,
+    detail: String,
+    selected: Boolean,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .6f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
+        border = BorderStroke(
+            if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outline.copy(alpha = .22f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(horizontal = NL.space12, vertical = NL.space8),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            leading?.invoke()
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (detail.isNotBlank()) Text(
+                    detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selected) Icon(
+                Icons.Rounded.Check, null, Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

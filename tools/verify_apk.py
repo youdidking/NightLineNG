@@ -17,7 +17,7 @@ libraries = {'lib' + x + '.so' for x in (
     'nightline-tun2socks','gojni','c++_shared')}
 assets = [
     'atlas.txt','regions.txt','bridges.txt',
-    'licenses/Alan-AGPL-3.0.txt','licenses/Alan-NOTICE.txt','licenses/arman-vpn-LICENSE.txt','licenses/Bridge-GPL.txt','licenses/Bridge-gvisor.txt','patt/regions.txt','patt/entries.txt',
+    'licenses/VEC-AGPL-3.0.txt','licenses/VEC-NOTICE.txt','licenses/arman-vpn-LICENSE.txt','licenses/Bridge-GPL.txt','licenses/Bridge-gvisor.txt','patt/regions.txt','patt/entries.txt',
     'nightline/worker-single-file.js', 'geoip/country.bin',
     'licenses/db-ip-lite-CC-BY-4.0.txt', 'licenses/NightLineNG-GPL-3.0.txt',
     'licenses/THIRD_PARTY_NOTICES.md', 'licenses/psiphon-tunnel-core-LICENSE.txt',

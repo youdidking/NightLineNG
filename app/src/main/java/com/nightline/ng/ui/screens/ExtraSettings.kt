@@ -163,19 +163,20 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         } else {
             Text(target?.label ?: L(fa,"ابتدا یک نود TCP انتخاب کنید","Select a TCP node first"))
             if(target?.supportsDpi!=true) Text(L(fa,"برای نودهای TCP بدون زنجیره در دسترس است.","Requires an unchained TCP node."))
-            Text(L(fa,"روش پردازش TCP","TCP handling"))
-            ChoiceChips(listOf("off" to "VEC / OOB","FM-TLS" to "FinalMask TLS","FM-STRICT" to "FinalMask Strict",
-                "FM-TCP" to "FinalMask TCP"),mask) { mask=it }
+            SubSection(L(fa,"روش پردازش TCP","TCP handling")) {
+            OptionTiles(listOf("off" to "VEC / OOB","FM-TLS" to "FinalMask TLS","FM-STRICT" to "FinalMask Strict",
+                "FM-TCP" to "FinalMask TCP"),mask,columns=2) { mask=it }
             if(mask=="off") {
             val active=VectorCatalog.findVector(choice)
-            OutlinedButton(onClick={pick=true}) { Text(active.vectorId+" · "+active.codeName) }
-            Text(L(fa,"انتخاب روش","Method selection"))
-            ChoiceChips(listOf("fixed" to L(fa,"فقط روش منتخب","Selected only"),"auto" to L(fa,"با جایگزین","Allow alternatives")),mode) { mode=it }
-            Text(L(fa,"اندازهٔ گام (بایت)","Stride in bytes"))
-            ChoiceChips(listOf("128","256","400","512","768").map { it to it },param) { param=it }
-            Text(L(fa,"تغییر تصادفی گام (بایت)","Stride jitter in bytes"))
-            ChoiceChips(listOf("0","10","20","40").map { it to it },jitter) { jitter=it }
-            ChoiceChips(listOf("normal" to L(fa,"TLS عادی","Default TLS"),"single" to L(fa,"یک رکورد TLS","Single TLS record")),tls) { tls=it }
+            ProfileRow(active.vectorId,active.codeName,selected=true) { pick=true }
+            Text(L(fa,"انتخاب روش","Method selection"),style=MaterialTheme.typography.titleSmall)
+            OptionTiles(listOf("fixed" to L(fa,"فقط روش منتخب","Selected only"),"auto" to L(fa,"با جایگزین","Allow alternatives")),mode,columns=2) { mode=it }
+            Text(L(fa,"اندازهٔ گام (بایت)","Stride in bytes"),style=MaterialTheme.typography.titleSmall)
+            OptionTiles(listOf("128","256","400","512","768").map { it to it },param,columns=3) { param=it }
+            Text(L(fa,"تغییر تصادفی گام (بایت)","Stride jitter in bytes"),style=MaterialTheme.typography.titleSmall)
+            OptionTiles(listOf("0","10","20","40").map { it to it },jitter,columns=4) { jitter=it }
+            OptionTiles(listOf("normal" to L(fa,"TLS عادی","Default TLS"),"single" to L(fa,"یک رکورد TLS","Single TLS record")),tls,columns=2) { tls=it }
+            }
             }
         }
         if(!fox) {
@@ -203,7 +204,11 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
         if(status.isNotEmpty()) SignalNote(status) { status="" }
     }
     if(fox) saved.filter { it.preferredEngine==route.engine }.forEach { p ->
-        TextButton(onClick={
+        ProfileRow(
+            title=p.label,
+            detail=nodeDescriptor(p,fa)+(ExtraRoute.parse(p.rawConfig)?.let { " · "+it.param+" · TLS "+it.hello }.orEmpty()),
+            selected=selected==p.id,
+            onClick={
             ExtraRoute.parse(p.rawConfig)?.let {
                 mask=it.choice.takeIf { key -> key in ExtraRoute.masks } ?: "off"
                 if(mask=="off") {
@@ -217,14 +222,7 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 }
              }
             store.selectProfile(p.id)
-        }) {
-            Column(Modifier.fillMaxWidth().padding(6.dp)) {
-                Text((if(selected==p.id) "✓ " else "")+p.label,style=MaterialTheme.typography.titleSmall)
-                val details=ExtraRoute.parse(p.rawConfig)
-                Text(nodeDescriptor(p,fa)+(details?.let { " · "+it.param+" · TLS "+it.hello }.orEmpty()),
-                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        })
     }
     if(pick) {
         var query by remember { mutableStateOf("") }
@@ -233,7 +231,9 @@ internal fun ExtraSettings(store:NightLineStore,fa:Boolean,fox:Boolean,targetId:
                 OutlinedTextField(query,{query=it},singleLine=true,label={Text(L(fa,"نام یا شمارهٔ روش","Name or number"))})
                 LazyColumn(Modifier.heightIn(max=380.dp)) {
                     items(vectors.filter { "${it.vectorId} ${it.family} ${it.codeName}".contains(query.trim(),true) },key={it.vectorId}) { v ->
-                        TextButton(onClick={choice=v.vectorId;pick=false}) { Text(v.vectorId+" · "+v.codeName) }
+                        ProfileRow(v.vectorId,v.codeName+" · "+v.family,selected=choice==v.vectorId) {
+                            choice=v.vectorId;pick=false
+                        }
                     }
                 }
             }})
@@ -395,9 +395,10 @@ internal fun SoftwareLicenses(fa:Boolean) {
     if(credits) AlertDialog(onDismissRequest={credits=false},title={Text("VEC · AGPL-3.0")},
         text={Column {
             Text(NIGHTLINE_CREDIT)
-            Text("Alan-RIP-Dpi VEC Engine by DrAlanK")
-            Text(L(fa,"نسخهٔ تطبیق‌یافته برای NightLineNG","Adapted for NightLineNG"))
-            TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("DrAlanK (Alan-RIP-Dpi)") }
+            // Single attribution line kept only because the VEC licence
+            // NOTICE requires it on the About/Credits screen; the short
+            // credit for users lives in the README.
+            TextButton(onClick={runCatching { uri.openUri("https://github.com/DrAlanK/Alan-RIP-Dpi-Android") }}) { Text("Alan-RIP-Dpi VEC Engine by DrAlanK") }
             TextButton(onClick={runCatching { uri.openUri("https://github.com/youdidking/NightLineNG") }}) { Text("NightLineNG · Source") }
         }},confirmButton={TextButton(onClick={credits=false}) { Text(L(fa,"بستن","Close")) }})
 }

@@ -272,7 +272,39 @@ private fun SettingsIndex(
     if(matches.isEmpty()) Text(L(isFa,"گزینه‌ای پیدا نشد","No matching settings"))
     matches.forEach { (label, rows) ->
         SectionLabel(label)
-        NLCard {
+        if (label == L(isFa,"روش‌های اتصال","Connection methods")) {
+            Column(verticalArrangement = Arrangement.spacedBy(NL.space8)) {
+                rows.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(NL.space8)) {
+                        row.forEach { (target, value) ->
+                            Surface(
+                                onClick = { open(target) },
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .3f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 92.dp)
+                            ) {
+                                Column(Modifier.padding(NL.space12),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    RouteGlyph(target, Modifier.size(28.dp))
+                                    Text(title(target),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    if (!value.isNullOrBlank()) Text(value,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else NLCard {
             rows.forEachIndexed { index, (target, value) ->
                 if (index > 0) HorizontalDivider()
                 NavRow(title(target), value, leading = {

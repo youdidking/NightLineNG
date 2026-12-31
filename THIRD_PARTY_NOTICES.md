@@ -62,7 +62,7 @@ this file must not be read as complete.
 
 Alan-RIP-Dpi VEC Engine by DrAlanK. Modified Android integration of
 [DrAlanK (Alan-RIP-Dpi)](https://github.com/DrAlanK/Alan-RIP-Dpi-Android/tree/f4524b5b189c9fffe2b603174ac60b98dd11839a).
-See [NOTICE](NOTICE) and [AGPLv3](licenses/Alan-AGPL-3.0.txt). The VEC sources and OOB library retain their terms.
+See [NOTICE](NOTICE) and [AGPLv3](licenses/VEC-AGPL-3.0.txt). The VEC sources and OOB library retain their terms.
 GPLv3 and AGPLv3 section 13 apply to the combined work. Provide corresponding source with distributions.
 
 [Arman VPN core v1.0.24](https://github.com/armanlife/arman-vpn-client/tree/v1.0.24)

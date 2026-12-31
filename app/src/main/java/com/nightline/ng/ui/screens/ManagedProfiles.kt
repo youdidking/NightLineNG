@@ -5,6 +5,9 @@ package com.nightline.ng.ui.screens
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,15 +42,35 @@ internal fun CountryMenu(fa:Boolean, selected:String, codes:List<String>?=null, 
             TextButton(onClick={show=false}) { Text(L(fa,"بستن","Close")) }
         }, text={
             Column {
-                OutlinedTextField(q,{q=it},label={Text(L(fa,"نام یا کد کشور","Name or code"))}, singleLine=true)
-                TextButton(onClick={choose(""); show=false}) { Text(auto) }
-                LazyColumn(Modifier.heightIn(max=340.dp)) {
+                OutlinedTextField(q,{q=it},label={Text(L(fa,"نام یا کد کشور","Name or code"))}, singleLine=true,
+                    modifier=Modifier.fillMaxWidth())
+                OptionTiles(listOf("" to auto),selected,columns=1) { choose(it); show=false }
+                LazyVerticalGrid(
+                    columns=GridCells.Fixed(2),
+                    modifier=Modifier.heightIn(max=380.dp),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp),
+                    verticalArrangement=Arrangement.spacedBy(8.dp)
+                ) {
                     items(names.keys.filter { code ->
                         "$code ${names[code]} ${Locale("",code).getDisplayCountry(Locale.ENGLISH)}".contains(q.trim(),true)
                     }.sortedBy { names[it] },key={it}) { code ->
-                        TextButton(onClick={choose(code);show=false}) {
-                            CountryBadge(code)
-                            Text("  ${names[code]} · $code")
+                        val active=selected==code
+                        Surface(onClick={choose(code);show=false},
+                            shape=MaterialTheme.shapes.large,
+                            color=if(active) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.4f),
+                            border=androidx.compose.foundation.BorderStroke(
+                                if(active) 2.dp else 1.dp,
+                                if(active) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline.copy(alpha=.25f))) {
+                            Column(Modifier.padding(8.dp),
+                                horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally) {
+                                CountryBadge(code)
+                                Text(names[code].orEmpty(),style=MaterialTheme.typography.titleSmall,
+                                    maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(code,style=MaterialTheme.typography.labelSmall,
+                                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -77,7 +100,11 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
     var busy by remember { mutableStateOf(false) }
     var message by remember(mode,region,transport,bridges) { mutableStateOf("") }
     val regions=remember(ps) {
-        if(ps) runCatching { context.assets.open("patt/regions.txt").bufferedReader().use { it.readLines() } }.getOrDefault(emptyList()) else null
+        // Full Shir region catalogue always offered; build-generated and
+        // core-reported codes are unioned in, never replacing it.
+        if(ps) PsiphonSettings.pickerRegions(
+            runCatching { context.assets.open("patt/regions.txt").bufferedReader().use { it.readLines() } }.getOrDefault(emptyList())
+        ) else null
     }
     NLCard(title=when { ps->"Psiphon"; warp->"WARP"; else->L(fa,"پل‌های Tor","Tor bridges") }) {
         if(ps) PsiphonIcon(Modifier.size(36.dp))
@@ -208,14 +235,18 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
         }) { Text(L(fa,"ذخیره و انتخاب","Save and select")) }
         if(message.isNotBlank()) SignalNote(message) { message="" }
         saved.filter { it.rawConfig.startsWith("patt://$mode/") }.forEach { p ->
-            TextButton(onClick={store.selectProfile(p.id)}) {
-                val detail=if('?' in p.rawConfig && PattRuntime.valid(p.rawConfig)) {
-                    val o=PattRuntime.options(p.rawConfig)
-                    if(ps) " · ${o[5]}s · ${o[3]}"+if(o[0]=="1") " · Beast" else "" else " · ${o[4]}"
-                } else ""
-                val cc=p.rawConfig.substringBefore('?').split('/').getOrNull(3)?.takeUnless { it=="auto" }
-                Text((if(chosen==p.id) "✓ " else "")+p.label+" · "+nodeDescriptor(p,fa)+(cc?.let { " · $it" } ?: "")+detail)
-            }
+            val detail=if('?' in p.rawConfig && PattRuntime.valid(p.rawConfig)) {
+                val o=PattRuntime.options(p.rawConfig)
+                if(ps) "${o[5]}s · ${o[3]}"+if(o[0]=="1") " · Beast" else "" else o[4]
+            } else ""
+            val cc=p.rawConfig.substringBefore('?').split('/').getOrNull(3)?.takeUnless { it=="auto" }
+            ProfileRow(
+                title=p.label,
+                detail=listOf(nodeDescriptor(p,fa),cc.orEmpty(),detail)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+                selected=chosen==p.id,
+                leading={ if(cc!=null) CountryBadge(cc) }
+            ) { store.selectProfile(p.id) }
         }
     }
 }
