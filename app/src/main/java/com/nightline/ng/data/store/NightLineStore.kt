@@ -253,7 +253,8 @@ class NightLineStore(context: Context) {
                 val ms = results[item.id] ?: return@map item
                 if (before[item.id]?.rawConfig != item.rawConfig || before[item.id]?.chainProfileId != item.chainProfileId ||
                     before[item.id]?.dpiRoute != item.dpiRoute || before[item.id]?.psiphonMode != item.psiphonMode ||
-                    before[item.id]?.routeOptions != item.routeOptions || before[item.id]?.psiphonRegion != item.psiphonRegion)
+                    before[item.id]?.routeOptions != item.routeOptions || before[item.id]?.psiphonRegion != item.psiphonRegion ||
+                    before[item.id]?.psiphonOptions != item.psiphonOptions)
                     return@map item
                 item.copy(lastTestType=method,lastPingMs = if (ms > 0) ms else -1, lastTestedMillis = now,
                     successCount = item.successCount + if (ms > 0) 1 else 0,
@@ -395,7 +396,7 @@ class NightLineStore(context: Context) {
                                 id = old.id, lastTestType=old.lastTestType, lastPingMs = old.lastPingMs, countryCode = old.countryCode,
                                 successCount = old.successCount, failureCount = old.failureCount,
                                 lastTestedMillis = old.lastTestedMillis, pinned = old.pinned,
-                                chainProfileId = old.chainProfileId, dpiRoute=old.dpiRoute.takeIf { node.supportsDpi }, psiphonMode=old.psiphonMode
+                                chainProfileId = old.chainProfileId, dpiRoute=old.dpiRoute.takeIf { node.supportsDpi }, psiphonMode=old.psiphonMode, psiphonOptions=old.psiphonOptions
                             )
                         } ?: node
                     }
@@ -747,7 +748,7 @@ class NightLineStore(context: Context) {
             }.getOrDefault(raw)
             else -> raw
         }
-        return profile.group.trim().lowercase()+"\n"+profile.preferredEngine.name+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions+"\n"+profile.dpiRoute+"\n"+profile.psiphonMode+"\n"+profile.psiphonRegion+"\n"+profile.chainProfileId
+        return profile.group.trim().lowercase()+"\n"+profile.preferredEngine.name+"\n"+identity+"\n"+profile.aether+"\n"+profile.tor+"\n"+profile.routeOptions+"\n"+profile.dpiRoute+"\n"+profile.psiphonMode+"\n"+profile.psiphonRegion+"\n"+profile.chainProfileId+"\n"+profile.psiphonOptions
     }
 
     fun copyToGroup(ids:Set<String>,group:String):Int = synchronized(lock) {

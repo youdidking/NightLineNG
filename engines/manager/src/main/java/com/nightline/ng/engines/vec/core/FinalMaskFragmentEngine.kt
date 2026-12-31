@@ -1,7 +1,7 @@
 // Copyright (c) 2026 DrAlanK (Alan-RIP-Dpi) — AGPL-3.0 with NOTICE.
 // Alan-RIP-Dpi VEC Engine by DrAlanK. Adapted for NightLineNG.
 // https://github.com/DrAlanK/Alan-RIP-Dpi-Android
-package com.alan.ripdpi.core
+package com.nightline.ng.engines.vec.core
 
 import org.json.JSONArray
 import org.json.JSONObject

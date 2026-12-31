@@ -369,7 +369,9 @@ data class ProfileConfig(
     val lastTestType:String?=null,
     val routeOptions:RouteOptions?=null,
     val dpiRoute:String?=null,
-    val psiphonMode:String="auto"
+    val psiphonMode:String="auto",
+    // Null for profiles stored before the full Psiphon settings existed.
+    val psiphonOptions:PsiphonOptions?=null
 ) {
     val supportsDpi get() = chainProfileId==null && wireGuard==null && amneziaWg==null &&
         (preferredEngine in setOf(EngineType.XRAY,EngineType.SINGBOX,EngineType.FIREFOX,EngineType.PSIPHON) ||

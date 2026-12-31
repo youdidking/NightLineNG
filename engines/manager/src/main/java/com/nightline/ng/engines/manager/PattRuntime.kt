@@ -28,39 +28,69 @@ object PattRuntime {
         require(valid(raw))
         return raw.substringAfter('?',"0/0/0/auto/auto/180/auto").split('/')
     }
-    fun overlay(raw:String,preferred:JsonObject?=null):String {
+    /**
+     * Psiphon options for a built-in profile: the stored [stored] options win,
+     * otherwise the legacy extras encoded in the raw URI are honoured so
+     * profiles created before 1.2.7 keep behaving exactly as before.
+     */
+    fun psiphonOptions(raw:String,stored:com.nightline.ng.engines.api.PsiphonOptions?=null):
+        com.nightline.ng.engines.api.PsiphonOptions {
+        if(stored!=null) return stored.normalized()
         val o=options(raw)
+        return com.nightline.ng.engines.api.PsiphonOptions(
+            beastMode=o[0]=="1",
+            disableTimeouts=o[1]=="1",
+            fetchServerListOnConnect=o[2]=="1",
+            tactics=o[3],
+            establishTimeoutSeconds=o[5].toInt(),
+            conduitTimeoutSeconds=o[5].toInt(),
+            alternateDns=o[6]=="alternate"
+        ).normalized()
+    }
+
+    fun overlay(raw:String,preferred:JsonObject?=null,
+                stored:com.nightline.ng.engines.api.PsiphonOptions?=null):String {
+        val method=raw.substringBefore('?').split('/').getOrNull(4) ?: "auto"
+        val options=psiphonOptions(raw,stored)
         return buildJsonObject {
-            val method=raw.substringBefore('?').split('/').getOrNull(4)
-            if(method=="auto" || method=="cdn") {
+            if(method=="auto" || method=="cdn" || method=="direct" ||
+                com.nightline.ng.engines.api.PsiphonProtocols.anyCdnFronting(options.customProtocols)) {
                 put("FrontedMeekCDNScanUseBuiltInSpec",true)
                 if(preferred!=null) put("FrontedMeekCDNScanSpec",preferred)
             }
-            if(method=="conduit") putJsonArray("LimitTunnelProtocols") {
-                com.nightline.ng.engines.api.PsiphonSettings.protocolGroups.getValue("conduit").forEach { add(it) }
-            }
-            put("EstablishTunnelTimeoutSeconds",o[5].toInt())
-            if(o[0]=="1") put("AggressiveEstablishment",true)
-            if(o[1]=="1") put("NetworkLatencyMultiplierLambda",0.1)
-            if(o[6]=="alternate") putJsonArray("DNSResolverAlternateServers") {
-                listOf("1.1.1.1","1.0.0.1","8.8.8.8","8.8.4.4").forEach { add(it) }
+            // Every Shir-o-Khorshid parameter the core consumes: protocol
+            // limit (preset or custom list), tactics, Beast workers, slow
+            // network lambda, establishment/conduit timeout, censored-country
+            // relay rejection, custom CDN scan spec, alternate DNS and the
+            // diagnostic notices the detailed log is built from.
+            options.applyTo(this,method)
+            if(preferred!=null) {
+                // The catalog choice is more specific than the free-form lists.
+                put("FrontedMeekCDNScanSpec",preferred)
+                put("FrontedMeekDialOverridesProbability",1.0)
             }
         }.toString()
     }
     fun home(ctx:Context) = File(ctx.noBackupFilesDir,"patt").apply { mkdirs() }
 
-    fun prepare(context:Context, raw:String, port:Int):List<String> {
+    fun prepare(context:Context, raw:String, port:Int,
+                stored:com.nightline.ng.engines.api.PsiphonOptions?=null):List<String> {
         require(Build.VERSION.SDK_INT>=29) { "This mode requires Android 10+" }
         val o=options(raw)
         val (mode,region,transport,bridges)=requireNotNull(pattern.matchEntire(raw.substringBefore('?'))).destructured
+        val psiphon=if(mode=="psiphon") psiphonOptions(raw,stored) else null
         val args=mutableListOf(File(context.applicationInfo.nativeLibraryDir,"libpatt.so").absolutePath,
-            "--bind","127.0.0.1:$port","--log-level","info")
+            "--bind","127.0.0.1:$port","--log-level",
+            // The detailed Psiphon log is built from the core's diagnostic
+            // notices, which the engine only prints at debug level.
+            if(psiphon?.diagnosticLog==true) "debug" else "info")
         when(mode) {
             "psiphon" -> {
                 require(transport in listOf("auto","direct","cdn","conduit"))
                 args.addAll(listOf("--psiphon-only","--psiphon-mode",if(transport=="conduit") "auto" else transport))
-                if(o[3]!="auto") args.addAll(listOf("--psiphon-tactics",if(o[3]=="on") "1" else "0"))
-                if(o[2]=="0") {
+                val tactics=psiphon?.tactics ?: o[3]
+                if(tactics!="auto") args.addAll(listOf("--psiphon-tactics",if(tactics=="on") "1" else "0"))
+                if(psiphon?.fetchServerListOnConnect!=true) {
                 val entries=File(home(context),"servers.txt")
                 val tmp=File(home(context),"entries.tmp")
                 context.assets.open("patt/entries.txt").use { src -> tmp.outputStream().use { dest -> src.copyTo(dest) } }
@@ -68,6 +98,11 @@ object PattRuntime {
                 args.addAll(listOf("--psiphon-server-entries",entries.absolutePath))
                 }
                 if(region!="auto") args.addAll(listOf("--psiphon-region",region))
+                val cdnIps=com.nightline.ng.engines.api.PsiphonOptions.parseCdnIps(psiphon?.cdnIps.orEmpty())
+                val cdnSnis=com.nightline.ng.engines.api.PsiphonOptions.parseCdnSnis(psiphon?.cdnSnis.orEmpty())
+                if(cdnIps.isNotEmpty()) args.addAll(listOf("--psiphon-cdn-ips",cdnIps.joinToString(",")))
+                if(cdnIps.isNotEmpty() && cdnSnis.isNotEmpty())
+                    args.addAll(listOf("--psiphon-cdn-sni",cdnSnis.joinToString(",")))
             }
             "tor" -> {
                 args.add("--tor-only")
@@ -86,7 +121,8 @@ object PattRuntime {
         return args
     }
 
-    fun environment(ctx:Context,pb:ProcessBuilder,raw:String?=null,dir:File=home(ctx),route:com.nightline.ng.engines.api.RouteOptions?=null) {
+    fun environment(ctx:Context,pb:ProcessBuilder,raw:String?=null,dir:File=home(ctx),route:com.nightline.ng.engines.api.RouteOptions?=null,
+                    stored:com.nightline.ng.engines.api.PsiphonOptions?=null) {
         val native=ctx.applicationInfo.nativeLibraryDir
         pb.directory(dir)
         pb.environment().apply {
@@ -104,9 +140,12 @@ object PattRuntime {
                             JsonArray(listOf(JsonPrimitive(selection.sni))))
                     }
                 }
-                file.writeText(overlay(raw,preferred))
-                com.nightline.ng.engines.api.LogBus.log("Psiphon","Starting · "+raw.substringBefore('?').split('/')[4]+" · "+
-                    (route?.cdnGroup?.takeIf { it.isNotBlank() } ?: "Auto"))
+                file.writeText(overlay(raw,preferred,stored))
+                val parts=raw.substringBefore('?').split('/')
+                val options=psiphonOptions(raw,stored)
+                com.nightline.ng.engines.api.LogBus.log("Psiphon",
+                    "Starting · "+options.logSummary(parts[4],parts.getOrElse(3){""}.takeIf { it!="auto" }.orEmpty())+
+                    " · cdnGroup="+(route?.cdnGroup?.takeIf { it.isNotBlank() } ?: "auto"))
                 put("AETHER_PSIPHON_CONFIG",file.absolutePath)
             }
             put("HOME",dir.absolutePath)

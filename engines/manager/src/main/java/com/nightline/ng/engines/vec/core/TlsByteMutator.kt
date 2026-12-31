@@ -1,9 +1,12 @@
 // Copyright (c) 2026 DrAlanK (Alan-RIP-Dpi) — AGPL-3.0 with NOTICE.
 // Alan-RIP-Dpi VEC Engine by DrAlanK. Adapted for NightLineNG.
 // https://github.com/DrAlanK/Alan-RIP-Dpi-Android
-package com.alan.ripdpi.core
+package com.nightline.ng.engines.vec.core
 
-import com.alan.ripdpi.model.BypassVector
+// Exact JNI class name baked into the prebuilt native library.
+import com.alan.ripdpi.core.AlanNativeSocket
+
+import com.nightline.ng.engines.vec.model.BypassVector
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.Socket

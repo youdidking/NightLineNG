@@ -10,11 +10,10 @@
 
 <div dir="rtl">
 
-## 🌙 تازه‌های ۱٫۲٫۶
+## 🌙 تازه‌های ۱٫۲٫۷
 
-- **اتصال با تنظیمات خودتان** هسته‌های Xray و sing-box با پشتیبانی از DNS اندروید اجرا می‌شوند. پینگ HTTP از صفحهٔ اصلی در دسترس است.
-- **بازیابی اختیاری** در تنظیمات اتصال، «آزمون و بازیابی هوشمند همین نود» را برای بررسی پاسخ و مقایسهٔ روش‌ها فعال کنید.
-- **مهاجرت از نسخهٔ ۱٫۲٫۵** پیش از تعویض نسخهٔ دارای امضای موقت، از نودها و تنظیمات پشتیبان بگیرید.
+- **سایفون کامل‌تر** تنظیمات روش‌های اتصال سایفون به‌روز شد: حالت Beast و تعداد تلاش هم‌زمان، انتخاب دستی پروتکل‌ها، مهلت Conduit، رد واسطه‌های کشورهای سانسورکننده، IP و SNI سفارشی CDN، فهرست تازه هنگام اتصال و DNS جایگزین.
+- **لاگ دقیق سایفون** مرحلهٔ اتصال، پروتکل، مقصد و پیشرفت اسکن CDN و Conduit زنده در لاگ برنامه دیده می‌شود.
 
 ### امکانات اصلی
 
@@ -65,7 +64,7 @@
 | 🗺️ خانه | مشاهدهٔ کشور خروجی، زمان اتصال و نمودار زندهٔ ترافیک |
 | 🗂️ نودها | انتخاب Xray یا sing-box برای لینک‌های سازگار، سنجاق، مرتب‌سازی و تست گروهی |
 | 🔗 اشتراک‌ها | وارد کردن لینک و فایل، اسکن QR و اشتراک‌گذاری تنظیمات سازگار |
-| 🌐 روش‌های اتصال | تنظیم WARP، MASQUE، WireGuard، AmneziaWG، سایفون و Tor با پل یا اتصال مستقیم |
+| 🌐 روش‌های اتصال | تنظیم WARP، MASQUE، WireGuard، AmneziaWG، سایفون با پروتکل و تنظیمات کامل و Tor با پل یا اتصال مستقیم |
 | 🔀 مسیریابی | تعیین مسیر ترافیک ایران، قوانین سفارشی و انتخاب برنامه‌های داخل تونل |
 | 🔄 هسته‌ها | بررسی و به‌روزرسانی نسخهٔ پایدار Xray و sing-box |
 
@@ -88,7 +87,9 @@
 <details>
 <summary><b>منابع و مجوزها</b></summary>
 
-[مجوز نایت‌لاین](LICENSE) · [فهرست کامل منابع و مجوزها](THIRD_PARTY_NOTICES.md) · [اطلاعیهٔ حقوقی](NOTICE) · <a href="https://github.com/DrAlanK/Alan-RIP-Dpi-Android">DrAlanK (Alan-RIP-Dpi)</a>
+[مجوز نایت‌لاین](LICENSE) · [فهرست کامل منابع و مجوزها](THIRD_PARTY_NOTICES.md) · [اطلاعیهٔ حقوقی](NOTICE)
+
+با تشکر از پروژه‌های متن‌باز: <a href="https://github.com/XTLS/Xray-core">Xray-core</a>، <a href="https://github.com/SagerNet/sing-box">sing-box</a>، <a href="https://github.com/Diniboy1123/usque">usque</a>، <a href="https://github.com/heiher/hev-socks5-tunnel">hev-socks5-tunnel</a>، <a href="https://github.com/shirokhorshid/shirokhorshid-android">Shir-o-Khorshid</a> و <a href="https://github.com/DrAlanK/Alan-RIP-Dpi-Android">DrAlanK (Alan-RIP-Dpi)</a>.
 
 </details>
 
@@ -99,3 +100,13 @@
 <p align="center">
   <a href="https://github.com/youdidking/NightLineNG/stargazers"><img src="https://img.shields.io/github/stars/youdidking/NightLineNG?style=for-the-badge&amp;logo=github&amp;label=Stars&amp;labelColor=211D37&amp;color=F9C95C" alt="تعداد ستاره‌های NightLineNG"></a>
 </p>
+
+---
+
+<div dir="rtl">
+
+## 📝 ریلیز نوت ۱٫۲٫۷
+
+بخش سایفون با تنظیمات کامل روش‌های اتصال و لاگ دقیق و زنده به‌روز شد. برای بیشتر گوشی‌های جدید ARM64 و برای دستگاه‌های ۳۲ بیتی ARMv7 را از [آخرین انتشار](https://github.com/youdidking/NightLineNG/releases/latest) بگیرید.
+
+</div>

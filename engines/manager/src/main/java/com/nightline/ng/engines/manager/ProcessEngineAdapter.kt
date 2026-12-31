@@ -45,6 +45,7 @@ class ProcessEngineAdapter(
     private var activeProcess: Process? = null
     private var lastConfigFile: File? = null
     private var logPumpJob: Job? = null
+    @Volatile private var lastPsiphonLog: String? = null
 
     /** Tor bootstrapped / Aether serving, from the core's own output. Both
      *  bind their SOCKS port long before they can carry anything, so an open
@@ -267,7 +268,7 @@ class ProcessEngineAdapter(
                     ""
                 }
                 EngineType.PATT -> {
-                    pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort)
+                    pattCommand=PattRuntime.prepare(context,profile.rawConfig,socksPort,profile.psiphonOptions)
                     profile.routeOptions?.let { options ->
                         val fields=profile.rawConfig.substringBefore('?').removePrefix("patt://").split('/')
                         val runtime=if(options.bridgeSource.isEmpty()) options else {
@@ -281,6 +282,7 @@ class ProcessEngineAdapter(
                         pattCommand=pattCommand+listOf("--upstream","socks5://127.0.0.1:$chainSocksPort")
                     }
                     coreReady=!profile.rawConfig.startsWith("patt://psiphon/")
+                    lastPsiphonLog=null
                     ""
                 }
                 EngineType.TOR -> torrc(profile, socksPort, safeTagEarly)
@@ -370,7 +372,7 @@ class ProcessEngineAdapter(
                 if (low) pb.environment()["GOMEMLIMIT"] = "96MiB"
             }
 
-            if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig,route=profile.routeOptions)
+            if(type==EngineType.PATT) PattRuntime.environment(context,pb,profile.rawConfig,route=profile.routeOptions,stored=profile.psiphonOptions)
             if(type==EngineType.CONCORD) pb.environment()["TOKIO_WORKER_THREADS"]="2"
             if(type==EngineType.PUBLIC) {
                 val route=requireNotNull(com.nightline.ng.engines.api.PublicRoute.parse(profile.rawConfig))
@@ -408,21 +410,18 @@ class ProcessEngineAdapter(
                                 return@forEach
                             }
                             if(type==EngineType.PATT && activeProcess===proc && profile.rawConfig.startsWith("patt://psiphon/")) {
-                                val event=when {
-                                    line.contains("psiphon is ready",true) -> { coreReady=true; "Tunnel ready" }
-                                    line.contains("cdn fronting scan active",true) -> "CDN · starting"
-                                    line.contains("cdn fronting scan progress",true) -> {
-                                        val n=Regex("""(?:attempts|tried): *([0-9]{1,8})""",RegexOption.IGNORE_CASE)
-                                            .find(line)?.groupValues?.get(1)
-                                        "CDN · in progress"+(n?.let { " · $it" } ?: "")
+                                // Detailed live log: stage, protocol, destination
+                                // IP/port and scan progress, exactly as the core
+                                // reports them. Consecutive duplicates (the core
+                                // emits some notices twice) are shown once.
+                                val event=PsiphonLog.fromEngineLine(line)
+                                if(event!=null) {
+                                    if(event.ready) coreReady=true
+                                    if(event.text!=lastPsiphonLog) {
+                                        lastPsiphonLog=event.text
+                                        LogBus.log("Psiphon",event.text,event.level)
                                     }
-                                    line.contains("cdn fronting scan exhausted",true) -> "CDN · no route found"
-                                    line.contains("cdn fronting scan found",true) -> "CDN · route found"
-                                    line.contains("tunnel connected via Conduit",true) -> "Conduit · connected"
-                                    line.contains("tunnel connected (protocol:",true) -> "Tunnel connected"
-                                    else -> null
                                 }
-                                if(event!=null) LogBus.log("Psiphon",event,if(event.endsWith("no route found")) "WARN" else "INFO")
                             }
                             if(type==EngineType.PATT || type==EngineType.CONCORD) return@forEach
                             if(type==EngineType.TOR && instanceTag=="main" && activeProcess===proc) com.nightline.ng.engines.api.LinkProgress.bootstrap(line)

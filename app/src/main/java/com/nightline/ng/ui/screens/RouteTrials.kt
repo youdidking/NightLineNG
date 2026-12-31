@@ -11,7 +11,7 @@ import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.*
 import com.nightline.ng.engines.manager.*
 import com.nightline.ng.network.vpn.NightLineVpnService
-import com.alan.ripdpi.model.VectorCatalog
+import com.nightline.ng.engines.vec.model.VectorCatalog
 import kotlinx.coroutines.*
 import java.io.File
 import org.json.JSONObject

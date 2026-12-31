@@ -1,14 +1,17 @@
 // Copyright (c) 2026 DrAlanK (Alan-RIP-Dpi) — AGPL-3.0 with NOTICE.
 // Alan-RIP-Dpi VEC Engine by DrAlanK. Adapted for NightLineNG.
 // https://github.com/DrAlanK/Alan-RIP-Dpi-Android
-package com.alan.ripdpi.core
+package com.nightline.ng.engines.vec.core
+
+// Exact JNI class name baked into the prebuilt native library.
+import com.alan.ripdpi.core.AlanNativeSocket
 
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
-import com.alan.ripdpi.model.BypassVector
-import com.alan.ripdpi.model.VectorCatalog
+import com.nightline.ng.engines.vec.model.BypassVector
+import com.nightline.ng.engines.vec.model.VectorCatalog
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -224,12 +227,12 @@ class FullDuplexMutatorBridge(
         15L,
         TimeUnit.SECONDS,
         SynchronousQueue(),
-        ThreadFactory { r -> Thread(r, "AlanBridgeIO").apply { isDaemon = true } }
+        ThreadFactory { r -> Thread(r, "VecBridgeIO").apply { isDaemon = true } }
     ).apply {
         allowCoreThreadTimeOut(true)
         setRejectedExecutionHandler { r, _ ->
             if (running.get()) {
-                Thread(r, "AlanBridgeOverflow").apply { isDaemon = true }.start()
+                Thread(r, "VecBridgeOverflow").apply { isDaemon = true }.start()
             }
         }
     }
@@ -1235,7 +1238,7 @@ class FullDuplexMutatorBridge(
                     } finally {
                         try { clientSock.shutdownOutput() } catch (_: Throwable) {}
                     }
-                }, "AlanFM-Down-$sid").apply {
+                }, "VecFM-Down-$sid").apply {
                     isDaemon = true
                     start()
                 }

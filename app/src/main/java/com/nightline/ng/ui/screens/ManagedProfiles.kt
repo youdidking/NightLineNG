@@ -65,13 +65,8 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
     var transport by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
     var bridges by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(if(category=="tor") "first" else "auto") }
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
-    var fast by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
-    var slow by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
-    var online by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
-    var alternate by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf(false) }
-    var tactics by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
     var relay by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("auto") }
-    var limit by androidx.compose.runtime.saveable.rememberSaveable(mode) { mutableStateOf("180") }
+    var psOptions by remember(mode) { mutableStateOf(PsiphonOptions()) }
     var custom by remember(mode) { mutableStateOf(RouteOptions()) }
     var fragment by remember(mode) { mutableStateOf(false) }
     val saved by store.profiles.collectAsState()
@@ -110,14 +105,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
                 Text(L(fa,"تنظیمات پیشرفته","Advanced settings")+if(expanded) " −" else " +")
             }
             if(expanded && ps) {
-                SettingSwitch(title=L(fa,"تلاش سریع‌تر برای اتصال (Beast)","Aggressive establishment (Beast)"),checked=fast,onCheckedChange={fast=it})
-                SettingSwitch(title=L(fa,"مهلت بیشتر در شبکهٔ کند","Allow slower networks"),checked=slow,onCheckedChange={slow=it})
-                SettingSwitch(title=L(fa,"دریافت فهرست تازه هنگام اتصال","Fetch server list on connect"),checked=online,onCheckedChange={online=it})
-                SettingSwitch(title=L(fa,"DNS جایگزین","Alternate DNS"),checked=alternate,onCheckedChange={alternate=it})
-                Text(L(fa,"راهبردهای سرور","Server tactics"))
-                ChoiceChips(listOf("auto" to "Auto","on" to "On","off" to "Off"),tactics) { tactics=it }
-                Text(L(fa,"مهلت اتصال به ثانیه","Connection timeout in seconds"))
-                ChoiceChips(listOf("90","180","300").map { it to it },limit) { limit=it }
+                PsiphonOptionsEditor(fa,transport,psOptions,builtIn=true) { psOptions=it }
             }
             if(expanded && category=="tor" && bridges!="never") {
                 Text(L(fa,"منبع پل","Bridge source"))
@@ -152,8 +140,7 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
                 SettingSwitch(title=L(fa,"اتصال مجدد سریع","Quick reconnect"),checked=custom.quick,onCheckedChange={ custom=custom.copy(quick=it) })
             }
             if(expanded) TextButton(onClick={
-                custom=RouteOptions();fragment=false;fast=false;slow=false;online=false;alternate=false
-                tactics="auto";relay="auto";limit="180"
+                custom=RouteOptions();fragment=false;psOptions=PsiphonOptions();relay="auto"
             }) { Text(L(fa,"بازنشانی تنظیمات پیشرفته","Reset advanced settings")) }
             if(expanded && !warp) Text(L(fa,"برای پروکسی بالادستی از منوی نود، زنجیره را انتخاب کنید.","Choose Chain in the node menu to add an upstream proxy."))
         }
@@ -191,8 +178,10 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
             }) { Text(if(busy) "…" else L(fa,"ثبت کلید","Register keys")) }
         }
         Button(enabled=!busy && (!warp || agree), onClick={
-            val flags=listOf(fast,slow,online).joinToString("/") { if(it) "1" else "0" }
-            val extra="$flags/$tactics/${if(bridges=="never") "auto" else relay}/$limit/${if(alternate) "alternate" else "auto"}"
+            val normalizedPs=psOptions.normalized()
+            val flags=listOf(normalizedPs.beastMode,normalizedPs.disableTimeouts,normalizedPs.fetchServerListOnConnect)
+                .joinToString("/") { if(it) "1" else "0" }
+            val extra="$flags/${normalizedPs.tactics}/${if(bridges=="never") "auto" else relay}/${normalizedPs.establishTimeoutSeconds}/${if(normalizedPs.alternateDns) "alternate" else "auto"}"
             val raw="patt://$mode/${region.ifBlank { "auto" }}/$transport/$bridges"+if(warp || extra=="0/0/0/auto/auto/180/auto") "" else "?$extra"
             val extraOptions=when {
                 warp -> custom.copy(
@@ -207,9 +196,10 @@ internal fun ManagedProfiles(store:NightLineStore,fa:Boolean,category:String,eas
                 message=L(fa,"آدرس، نام سرور، پل یا بازهٔ واردشده معتبر نیست.","Invalid address, server name, bridge or range.")
                 return@Button
             }
-            val old=store.profiles.value.firstOrNull { it.rawConfig==raw && it.routeOptions==extraOptions }
+            val savedPsOptions=if(ps) normalizedPs.takeUnless { it==PsiphonOptions() } else null
+            val old=store.profiles.value.firstOrNull { it.rawConfig==raw && it.routeOptions==extraOptions && it.psiphonOptions==savedPsOptions }
             val id=old?.id ?: UUID.randomUUID().toString()
-            if(old==null) store.addProfile(ProfileConfig(id,mode.uppercase()+(extraOptions?.cdnGroup?.takeIf { it.isNotEmpty() }?.let { " · "+it } ?: "")+" · "+region.ifBlank { "Auto" }+" · "+(if(mode=="tor") bridges else transport).uppercase(),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions))
+            if(old==null) store.addProfile(ProfileConfig(id,mode.uppercase()+(extraOptions?.cdnGroup?.takeIf { it.isNotEmpty() }?.let { " · "+it } ?: "")+" · "+region.ifBlank { "Auto" }+" · "+(if(mode=="tor") bridges else transport).uppercase(),"Built-in",preferredEngine=EngineType.PATT,rawConfig=raw,routeOptions=extraOptions,psiphonOptions=savedPsOptions))
             store.selectProfile(id)
             message=if(store.selectedProfileId.value==id) L(fa,"انتخاب شد. از خانه متصل شوید.","Selected. Connect from Home.")
                 else L(fa,"ذخیره نشد.","Could not save.")

@@ -2,9 +2,9 @@ package com.nightline.ng.engines.manager
 
 import android.content.Context
 import com.alan.ripdpi.core.AlanNativeSocket
-import com.alan.ripdpi.core.FinalMaskFragmentEngine
-import com.alan.ripdpi.core.FullDuplexMutatorBridge
-import com.alan.ripdpi.model.VectorCatalog
+import com.nightline.ng.engines.vec.core.FinalMaskFragmentEngine
+import com.nightline.ng.engines.vec.core.FullDuplexMutatorBridge
+import com.nightline.ng.engines.vec.model.VectorCatalog
 import com.nightline.ng.engines.api.*
 import java.io.File
 import kotlinx.coroutines.*

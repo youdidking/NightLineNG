@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
-import com.alan.ripdpi.model.VectorCatalog
+import com.nightline.ng.engines.vec.model.VectorCatalog
 import com.nightline.ng.core.design.components.NLCard
 import com.nightline.ng.data.store.NightLineStore
 import com.nightline.ng.engines.api.*

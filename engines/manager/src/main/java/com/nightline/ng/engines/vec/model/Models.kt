@@ -1,12 +1,9 @@
 // Copyright (c) 2026 DrAlanK (Alan-RIP-Dpi) — AGPL-3.0 with NOTICE.
 // Alan-RIP-Dpi VEC Engine by DrAlanK. Adapted for NightLineNG.
 // https://github.com/DrAlanK/Alan-RIP-Dpi-Android
-package com.alan.ripdpi.model
+package com.nightline.ng.engines.vec.model
 
 import java.util.Locale
-
-const val APP_NAME = "Alan-RIP-Dpi"
-const val APP_VERSION = "2.8.0"
 
 enum class EngineState {
     CONNECTED,

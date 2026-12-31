@@ -11,14 +11,19 @@ class PsiphonSettings private constructor(
 ) {
     val defaultRegion get() = fields["EgressRegion"]?.jsonPrimitive?.content.orEmpty().trim().uppercase()
 
-    fun runtimeJson(port: Int, directory: String, upstream: Int? = null, region: String? = null, mode:String="auto"): String {
+    fun runtimeJson(
+        port: Int,
+        directory: String,
+        upstream: Int? = null,
+        region: String? = null,
+        mode: String = "auto",
+        options: PsiphonOptions = PsiphonOptions()
+    ): String {
         require(port in 1024..65534)
+        require(mode in setOf("auto", "direct", "cdn", "conduit", "custom"))
         return buildJsonObject {
             fields.forEach { (key, value) -> put(key, value) }
-            if(mode!="auto") {
-                val protocols=requireNotNull(protocolGroups[mode])
-                put("LimitTunnelProtocols",buildJsonArray { protocols.forEach { add(it) } })
-            }
+            options.applyTo(this, mode)
             val exit = region ?: defaultRegion
             require(exit.isEmpty() || validRegion(exit))
             put("EgressRegion", exit)
@@ -31,7 +36,6 @@ class PsiphonSettings private constructor(
             put("LocalSocksProxyPort", port)
             put("DisableLocalSocksProxy", false)
             put("DisableLocalHTTPProxy", true)
-            put("EmitDiagnosticNotices", false)
         }.toString()
     }
 

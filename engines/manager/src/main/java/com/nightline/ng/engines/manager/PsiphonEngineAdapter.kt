@@ -52,7 +52,17 @@ internal class PsiphonEngineAdapter(private val context: Context) : VpnEngine {
         override fun onConnecting() = update(ConnectionState.CONNECTING)
         override fun onExiting() = update(ConnectionState.ERROR)
         override fun onSocksProxyPortInUse(port: Int) = update(ConnectionState.ERROR)
-        // Raw diagnostics can include server details. Leave the no-op logger in place.
+        @Volatile private var lastDiagnostic: String? = null
+        override fun onDiagnosticMessage(message: String) {
+            if (host !== this) return
+            // Detailed live log from the core's own notices: stage, protocol,
+            // destination and scan progress. PsiphonLog redacts credentials
+            // and config values before anything is stored.
+            val event = PsiphonLog.fromDiagnosticMessage(message) ?: return
+            if (event.text == lastDiagnostic) return
+            lastDiagnostic = event.text
+            LogBus.log("Psiphon", event.text, event.level)
+        }
     }
 
     override suspend fun start(profile: ProfileConfig, options: RuntimeOptions, socksPort: Int): Result<Unit> =
@@ -67,7 +77,11 @@ internal class PsiphonEngineAdapter(private val context: Context) : VpnEngine {
                 .joinToString("") { "%02x".format(it) }
             val root = File(context.noBackupFilesDir, "psiphon/$key")
             check(root.isDirectory || root.mkdirs()) { "Could not prepare Psiphon storage." }
-            val callbacks = Host(settings.runtimeJson(socksPort, root.absolutePath, upstream, profile.psiphonRegion,profile.psiphonMode), profile.id)
+            val options = (profile.psiphonOptions ?: PsiphonOptions()).normalized()
+            LogBus.log("Psiphon", "Starting · " +
+                options.logSummary(profile.psiphonMode, profile.psiphonRegion ?: settings.defaultRegion) +
+                if (upstream != null) " · upstream=127.0.0.1:$upstream" else "")
+            val callbacks = Host(settings.runtimeJson(socksPort, root.absolutePath, upstream, profile.psiphonRegion,profile.psiphonMode,options), profile.id)
             host = callbacks
             status.value = ConnectionState.CONNECTING
             try {

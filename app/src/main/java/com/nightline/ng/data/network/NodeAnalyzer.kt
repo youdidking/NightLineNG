@@ -252,7 +252,7 @@ object NodeAnalyzer {
     data class DohCheckResult(val url: String, val ms: Int, val ok: Boolean)
 
     /**
-     * DoH endpoints the user listed (Alan/ZedSecure scan resolvers; here the
+     * DoH endpoints the user listed (route scan resolvers; here the
      * list is the user's, at most 16, one question each and
      * the answer must be a real DNS response, not just an HTTP 200).
      */

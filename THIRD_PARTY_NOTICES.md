@@ -81,7 +81,7 @@ Read for design only; no code copied into the product: 2dust/v2rayNG
 CluvexStudio/ZedSecure
 (AGPL-3.0, `793d684596bb246901121d35a9e596e686637664`),
 immaghzbad/AetherST (proprietary, `fcf57f7bee1e17b1e342cf5712e08c3587c84f7c`),
-[shirokhorshid](https://github.com/shirokhorshid/shirokhorshid-android/tree/2c719306c2340938cbafcb3dc59c8e03173bcf8c) and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
+[shirokhorshid](https://github.com/shirokhorshid/shirokhorshid-android/tree/9a5579594008912bda7dd36226cdd9700cf0baa1) and MatsuriDayo/NekoBoxForAndroid (GPL-3.0).
 The Psiphon Android library and the PattNG CLI are separate integration paths.
 The preview build (except Concord, PattNG, usque 5.0.0 and Psiphon) reuses native components from the project's hash-checked
 previous ARM packages. Rule updates are pinned in tools/rules.json. See tools/prepare_android.py for the inputs.

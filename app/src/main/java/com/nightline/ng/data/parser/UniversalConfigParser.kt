@@ -178,7 +178,7 @@ object UniversalConfigParser {
             .map { it.trim().trim('"', ',', '\'') }
             .filter { line -> schemes.any { line.startsWith(it, true) } }
         if (lines.isNotEmpty()) return lines
-        // Links pasted inside prose (Alan extracts them the same way). Every
+        // Links pasted inside prose (They are extracted the same way). Every
         // match still has to pass isValidUri, so an ordinary web address with
         // no explicit proxy port never becomes a node.
         val pattern = Regex(

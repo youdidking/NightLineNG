@@ -1,6 +1,6 @@
 package com.nightline.ng.engines.manager
 
-import com.alan.ripdpi.model.VectorCatalog
+import com.nightline.ng.engines.vec.model.VectorCatalog
 import com.nightline.ng.engines.api.EngineType
 import org.junit.Assert.*
 import org.junit.Test
